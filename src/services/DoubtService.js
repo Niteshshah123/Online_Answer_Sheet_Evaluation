@@ -69,8 +69,8 @@ class DoubtService {
       }
     }
 
-    // 3. Fallback to course in-charge faculty if available
-    if (!facultyId && exam.courseInChargeFacultyId) {
+    // 3. Fallback to course in-charge faculty if available only for general paper queries
+    if (!facultyId && !qNum && exam.courseInChargeFacultyId) {
       facultyId = exam.courseInChargeFacultyId;
     }
 
@@ -211,6 +211,7 @@ class DoubtService {
         currentMark,
         maxMark,
         queryCount,
+        iteration: d.iteration || queryCount || 1,
         finalSubmittedToAdmin: Boolean(exam?.finalSubmittedToAdmin)
       });
     }
@@ -369,6 +370,7 @@ class DoubtService {
         currentMark,
         maxMark,
         queryCount,
+        iteration: d.iteration || queryCount || 1,
         finalSubmittedToAdmin: Boolean(exam?.finalSubmittedToAdmin)
       });
     }
@@ -395,29 +397,66 @@ class DoubtService {
     const exam = await ExamRepository.findById(doubt.examId);
     const isFinalSubmitted = Boolean(exam?.finalSubmittedToAdmin);
 
-    // If faculty also chose to adjust marks for the specific question
-    let markWasChanged = false;
-    if (updatedMarks !== null && updatedMarks !== undefined && doubt.questionNumber) {
-      const evaluation = await QuestionEvaluation.findOne({ sheetId: doubt.sheetId, questionNumber: doubt.questionNumber });
-      if (evaluation) {
-        const isDifferentMark = Number(updatedMarks) !== Number(evaluation.marksObtained);
-        if (isFinalSubmitted && isDifferentMark) {
-          throw new AppError('Marks cannot be modified: Exam marks are permanently submitted to Admin.', 403);
-        }
-        if (!isFinalSubmitted && isDifferentMark) {
-          evaluation.marksObtained = Number(updatedMarks);
-          evaluation.review = (evaluation.review ? `${evaluation.review} | ` : '') + `[Doubt Resolution]: ${teacherReply}`;
-          await evaluation.save();
-          markWasChanged = true;
-        }
-      }
-    }
-
+    // Save the teacher reply on the doubt record first
     doubt.teacherReply = String(teacherReply).trim();
     doubt.status = status || 'RESOLVED';
     doubt.resolvedAt = new Date();
     doubt.resolvedBy = user._id;
     await doubt.save();
+
+    // If doubt is linked to a specific question, update the question evaluation marks & remarks history
+    if (doubt.questionNumber) {
+      const evaluation = await QuestionEvaluation.findOne({ sheetId: doubt.sheetId, questionNumber: doubt.questionNumber });
+      if (evaluation) {
+        // Handle marks adjustment if requested
+        if (updatedMarks !== null && updatedMarks !== undefined) {
+          const isDifferentMark = Number(updatedMarks) !== Number(evaluation.marksObtained);
+          if (isFinalSubmitted && isDifferentMark) {
+            throw new AppError('Marks cannot be modified: Exam marks are permanently submitted to Admin.', 403);
+          }
+          if (!isFinalSubmitted) {
+            evaluation.marksObtained = Number(updatedMarks);
+          }
+        }
+
+        // Gather all doubts for this question sorted by createdAt to build sequential history
+        const allQDoubts = await DoubtRepository.model.find({
+          sheetId: doubt.sheetId,
+          questionNumber: doubt.questionNumber
+        }).sort({ createdAt: 1 });
+
+        // Extract any initial evaluator note before "Doubt Resolution"
+        let initialNote = '';
+        if (evaluation.review) {
+          const match = evaluation.review.match(/^(.*?)(?:\s*(?:\||\n)\s*)?Doubt Resolution\s*\d+:/is);
+          if (match && match[1]?.trim()) {
+            initialNote = match[1].replace(/^Initial Note:\s*/i, '').trim();
+          } else if (!evaluation.review.includes('Doubt Resolution') && !evaluation.review.includes('[Doubt Resolution]')) {
+            initialNote = evaluation.review.replace(/^Initial Note:\s*/i, '').trim();
+          }
+        }
+
+        const resolutionParts = [];
+        if (initialNote) {
+          resolutionParts.push(`Initial Note: ${initialNote}`);
+        }
+
+        allQDoubts.forEach((dItem, idx) => {
+          const reply = (String(dItem._id) === String(doubt._id))
+            ? String(teacherReply).trim()
+            : (dItem.teacherReply || '').trim();
+          if (reply) {
+            resolutionParts.push(`Doubt Resolution ${idx + 1}: ${reply}`);
+          }
+        });
+
+        if (resolutionParts.length > 0) {
+          evaluation.review = resolutionParts.join(' | ');
+        }
+        evaluation.updatedAt = new Date();
+        await evaluation.save();
+      }
+    }
 
     // Notify the student about teacher's clarification
     try {

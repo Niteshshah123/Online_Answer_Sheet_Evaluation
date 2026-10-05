@@ -78,7 +78,18 @@ class FacultyEvaluationService {
       .sort((a, b) => a.questionNumber - b.questionNumber);
 
     const DoubtRepository = require('../repositories/DoubtRepository');
-    const sheetDoubts = await DoubtRepository.model.find({ sheetId: sheet._id }).sort({ createdAt: 1 });
+    const allSheetDoubts = await DoubtRepository.model.find({ sheetId: sheet._id }).sort({ createdAt: 1 });
+    const myQuestionNumbers = new Set(myEvaluations.map((e) => Number(e.questionNumber)));
+    const isCourseInCharge = exam && (
+      String(exam.courseInChargeFacultyId) === String(faculty._id) ||
+      String(exam.courseInChargeFacultyId) === String(faculty.userId)
+    );
+    const sheetDoubts = allSheetDoubts.filter((d) => {
+      if (d.questionNumber) {
+        return myQuestionNumbers.has(Number(d.questionNumber));
+      }
+      return isCourseInCharge;
+    });
     const student = await StudentRepository.findById(sheet.studentId);
 
     return {

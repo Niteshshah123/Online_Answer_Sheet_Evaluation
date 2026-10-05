@@ -314,8 +314,35 @@ export default function StudentReportPage() {
                       <td style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
                         {item.facultyName ? item.facultyName.replace(/\s*\(.*?\)\s*/g, '').trim() : '—'}
                       </td>
-                      <td style={{ fontSize: '0.73rem', color: item.review ? 'var(--text-primary)' : 'var(--text-muted)', maxWidth: '140px' }}>
-                        {item.review ? item.review : <em>No note</em>}
+                      <td style={{ fontSize: '0.73rem', color: item.review ? 'var(--text-primary)' : 'var(--text-muted)', maxWidth: '240px', minWidth: '140px' }}>
+                        {item.review ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                            {item.review.split(/\s*\|\s*|\n/).map((part, pIdx) => {
+                              const trimmed = part.trim();
+                              if (!trimmed) return null;
+                              const isResolution = /Doubt Resolution \d+:/i.test(trimmed);
+                              const isInitial = /^Initial Note:/i.test(trimmed);
+                              return (
+                                <div
+                                  key={pIdx}
+                                  style={{
+                                    lineHeight: '1.3',
+                                    padding: isResolution ? '2px 6px' : '0',
+                                    borderRadius: isResolution ? '4px' : '0',
+                                    background: isResolution ? '#f0fdf4' : 'transparent',
+                                    border: isResolution ? '1px solid #bbf7d0' : 'none',
+                                    color: isResolution ? '#166534' : 'var(--text-primary)',
+                                    fontWeight: isResolution ? 500 : 400
+                                  }}
+                                >
+                                  {trimmed}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <em>No note</em>
+                        )}
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         {latestDoubt ? (
@@ -585,13 +612,25 @@ export default function StudentReportPage() {
                   className="form-control"
                   style={{ width: '100%', fontSize: '0.82rem' }}
                 >
-                  <option value="">General Query (Entire Paper / Totaling)</option>
-                  {report.evaluations?.map(ev => (
-                    <option key={ev.questionNumber} value={ev.questionNumber}>
-                      Question {ev.questionNumber} (Awarded: {ev.marksObtained ?? 0} / {ev.maxMark ?? '—'})
-                    </option>
-                  ))}
+                  <option value="">General Query (Entire Paper / Totaling) — Course In-Charge</option>
+                  {report.evaluations?.map(ev => {
+                    const cleanFac = ev.facultyName ? ev.facultyName.replace(/\s*\(.*?\)\s*/g, '').trim() : 'Assigned Faculty';
+                    return (
+                      <option key={ev.questionNumber} value={ev.questionNumber}>
+                        Question {ev.questionNumber} (Awarded: {ev.marksObtained ?? 0} / {ev.maxMark ?? '—'}) — Checked by {cleanFac}
+                      </option>
+                    );
+                  })}
                 </select>
+                {selectedQuestion ? (
+                  <div style={{ marginTop: '5px', fontSize: '0.72rem', color: '#1E3A5F', fontWeight: 600 }}>
+                    ℹ️ Query will be sent directly to <strong>{report.evaluations?.find(e => String(e.questionNumber) === String(selectedQuestion))?.facultyName?.replace(/\s*\(.*?\)\s*/g, '') || 'the question evaluator'}</strong>.
+                  </div>
+                ) : (
+                  <div style={{ marginTop: '5px', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                    ℹ️ General paper queries are reviewed by the Course In-Charge faculty.
+                  </div>
+                )}
               </div>
 
               {/* Category Selection */}

@@ -7,12 +7,30 @@ class FacultyMappingRepository extends BaseRepository {
   }
 
   async findByExamContext(course, subject, semester, section, examType) {
-    return this.model.find({ course, subject, semester, section, examType });
+    const filter = { course, subject, semester, section };
+    if (examType) {
+      if (/end/i.test(examType)) {
+        filter.examType = { $regex: 'end', $options: 'i' };
+      } else if (/mid|internal/i.test(examType)) {
+        filter.examType = { $regex: 'mid|internal', $options: 'i' };
+      } else {
+        filter.examType = examType;
+      }
+    }
+    return this.model.find(filter);
   }
 
   async findBySubjectAndSemester(course, subject, semester, examType) {
     const filter = { course, subject, semester };
-    if (examType) filter.examType = examType;
+    if (examType) {
+      if (/end/i.test(examType)) {
+        filter.examType = { $regex: 'end', $options: 'i' };
+      } else if (/mid|internal/i.test(examType)) {
+        filter.examType = { $regex: 'mid|internal', $options: 'i' };
+      } else {
+        filter.examType = examType;
+      }
+    }
     return this.model.find(filter);
   }
 }

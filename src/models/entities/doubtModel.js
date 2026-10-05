@@ -8,10 +8,11 @@ const doubtSchema = new mongoose.Schema({
   questionNumber: { type: Number, default: null },
   category: {
     type: String,
-    enum: ['DOUBT', 'MARKS_CALCULATION', 'UNCHECKED_PART', 'REEVALUATION', 'OTHER'],
+    enum: ['DOUBT', 'MARKS_CALCULATION', 'TOTALING_ERROR', 'UNCHECKED_PART', 'UNCHECKED_STEP', 'KEY_MISMATCH', 'REEVALUATION', 'OTHER'],
     default: 'DOUBT'
   },
   comment: { type: String, required: true },
+  iteration: { type: Number, default: 1 },
   status: {
     type: String,
     enum: ['PENDING', 'IN_REVIEW', 'RESOLVED', 'REJECTED'],
