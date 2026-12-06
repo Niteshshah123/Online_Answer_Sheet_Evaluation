@@ -3,6 +3,7 @@ const AppError = require('../exceptions/AppError');
 const facultyService = require('../services/FacultyService');
 const facultyEvaluationService = require('../services/FacultyEvaluationService');
 const facultyAuthMiddleware = require('../middleware/facultyAuthMiddleware');
+const sebMiddleware = require('../middleware/sebMiddleware');
 
 const router = express.Router();
 
@@ -35,7 +36,7 @@ router.get('/assignments', facultyAuthMiddleware, async (req, res, next) => {
   }
 });
 
-router.get('/evaluations', facultyAuthMiddleware, async (req, res, next) => {
+router.get('/evaluations', facultyAuthMiddleware, sebMiddleware, async (req, res, next) => {
   try {
     const result = await facultyEvaluationService.getFacultySheetEvaluations(req.user.email, req.query.sheetId);
     res.json({ success: true, data: result });
@@ -44,7 +45,7 @@ router.get('/evaluations', facultyAuthMiddleware, async (req, res, next) => {
   }
 });
 
-router.put('/evaluations/sheet/:sheetId/draft', facultyAuthMiddleware, async (req, res, next) => {
+router.put('/evaluations/sheet/:sheetId/draft', facultyAuthMiddleware, sebMiddleware, async (req, res, next) => {
   try {
     const result = await facultyEvaluationService.saveDraft(req.user.email, req.params.sheetId, req.body.updates);
     res.json({ success: true, data: result });
@@ -53,7 +54,7 @@ router.put('/evaluations/sheet/:sheetId/draft', facultyAuthMiddleware, async (re
   }
 });
 
-router.put('/evaluations/sheet/:sheetId/submit', facultyAuthMiddleware, async (req, res, next) => {
+router.put('/evaluations/sheet/:sheetId/submit', facultyAuthMiddleware, sebMiddleware, async (req, res, next) => {
   try {
     const result = await facultyEvaluationService.submitSheet(req.user.email, req.params.sheetId, req.body.updates);
     res.json({ success: true, data: result });
@@ -71,7 +72,7 @@ router.post('/evaluations/sheet/:sheetId/request-unlock', facultyAuthMiddleware,
   }
 });
 
-router.put('/evaluations/:evaluationId', facultyAuthMiddleware, async (req, res, next) => {
+router.put('/evaluations/:evaluationId', facultyAuthMiddleware, sebMiddleware, async (req, res, next) => {
   try {
     const result = await facultyService.updateEvaluation(req.params.evaluationId, req.user.email, req.body);
     res.json({ success: true, data: result });
@@ -80,7 +81,7 @@ router.put('/evaluations/:evaluationId', facultyAuthMiddleware, async (req, res,
   }
 });
 
-router.post('/evaluations/:evaluationId/submit', facultyAuthMiddleware, async (req, res, next) => {
+router.post('/evaluations/:evaluationId/submit', facultyAuthMiddleware, sebMiddleware, async (req, res, next) => {
   try {
     const QuestionEvaluationRepository = require('../repositories/QuestionEvaluationRepository');
     const evaluation = await QuestionEvaluationRepository.findById(req.params.evaluationId);

@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
+import SebGuardModal from '../components/SebGuardModal';
+
+function formatDuration(sec = 0) {
+  const s = Math.max(0, Math.floor(sec));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (hrs > 0) return `${hrs}:${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
 
 const STATUS_BADGE = {
   'VALUATION COMPLETED': 'badge-green',
@@ -116,13 +126,41 @@ export default function FacultyEvaluationPage() {
   const [doubtAdjustedMark, setDoubtAdjustedMark] = useState('');
   const [savingDoubtReply, setSavingDoubtReply] = useState(false);
 
-  const load = async () => {
+  const [sebSessionToken, setSebSessionToken] = useState(() => sessionStorage.getItem('sebSessionToken') || '');
+  const [sebBlockedReason, setSebBlockedReason] = useState('');
+  const [evalSessionId, setEvalSessionId] = useState(null);
+  const [heartbeatSec, setHeartbeatSec] = useState(20);
+  const [elapsedDisplaySec, setElapsedDisplaySec] = useState(0);
+  const evalSessionIdRef = useRef(null);
+  const sebTokenRef = useRef(sebSessionToken);
+  sebTokenRef.current = sebSessionToken;
+
+  const sebHeaders = (tokenOverride) => {
+    const facToken = localStorage.getItem('facultyToken');
+    const sebTok = tokenOverride || sebTokenRef.current;
+    return {
+      Authorization: `Bearer ${facToken}`,
+      ...(sebTok ? { 'X-SEB-Session-Token': sebTok } : {})
+    };
+  };
+
+  const handleSebAuthError = (err) => {
+    const code = err?.response?.data?.code;
+    if (err?.response?.status === 403 && (code === 'SEB_REQUIRED' || code === 'SEB_PASSWORD_REQUIRED')) {
+      sessionStorage.removeItem('sebSessionToken');
+      setSebSessionToken('');
+      setSebBlockedReason(err.response?.data?.message || 'SEB verification required.');
+      return true;
+    }
+    return false;
+  };
+
+  const load = async (activeSebToken = sebTokenRef.current) => {
+    if (!activeSebToken) { setLoading(false); return; }
     try {
       setLoading(true); setErrorMessage('');
       const token = localStorage.getItem('facultyToken');
-      const res = await axios.get(`/api/faculty/evaluations?sheetId=${sheetId}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await axios.get(`/api/faculty/evaluations?sheetId=${sheetId}`, { headers: sebHeaders(activeSebToken) });
       const d = res.data.data || {};
       setRows(d.evaluations || []);
       setQuestionPaperUrl(d.questionPaperUrl || null);
@@ -156,11 +194,102 @@ export default function FacultyEvaluationPage() {
         console.error('Failed to load doubts for sheet:', errDb);
       }
     } catch (err) {
-      setErrorMessage(err.response?.data?.message || 'Unable to load evaluation sheet.');
+      if (!handleSebAuthError(err)) setErrorMessage(err.response?.data?.message || 'Unable to load evaluation sheet.');
     } finally { setLoading(false); }
   };
 
-  useEffect(() => { load(); }, [sheetId]);
+  useEffect(() => {
+    if (sebSessionToken) {
+      load(sebSessionToken);
+    } else {
+      setLoading(false);
+    }
+  }, [sheetId, sebSessionToken]);
+
+  useEffect(() => {
+    if (!sebSessionToken || !sheetId) return undefined;
+    let cancelled = false;
+    let hbInterval = null;
+    let uiTickInterval = null;
+
+    const sendEvent = (eventType, details = '') => {
+      const sId = evalSessionIdRef.current;
+      if (!sId || !sebTokenRef.current) return;
+      axios.post(`/api/seb/session/${sId}/event`, { eventType, details }, { headers: sebHeaders() }).catch(() => {});
+    };
+
+    const startTracking = async () => {
+      try {
+        const res = await axios.post('/api/seb/session/start', { sheetId }, { headers: sebHeaders(sebSessionToken) });
+        if (cancelled) return;
+        const d = res.data?.data || {};
+        if (d.sessionId) {
+          evalSessionIdRef.current = d.sessionId;
+          setEvalSessionId(d.sessionId);
+          setElapsedDisplaySec(d.totalActiveSeconds || 0);
+          const intervalSec = d.heartbeatIntervalSec || 20;
+          setHeartbeatSec(intervalSec);
+
+          hbInterval = setInterval(() => {
+            const activeId = evalSessionIdRef.current;
+            if (!activeId || !sebTokenRef.current) return;
+            axios.post(`/api/seb/session/${activeId}/heartbeat`, {}, { headers: sebHeaders() }).then((r) => {
+              const serverSec = r.data?.data?.totalActiveSeconds;
+              if (typeof serverSec === 'number') setElapsedDisplaySec(serverSec);
+            }).catch((err) => { handleSebAuthError(err); });
+          }, intervalSec * 1000);
+
+          uiTickInterval = setInterval(() => { setElapsedDisplaySec((prev) => prev + 1); }, 1000);
+        }
+      } catch (err) {
+        handleSebAuthError(err);
+      }
+    };
+
+    startTracking();
+
+    const onVisibility = () => sendEvent(document.hidden ? 'TAB_HIDDEN' : 'TAB_VISIBLE', document.hidden ? 'Document hidden' : 'Document visible');
+    const onBlur = () => sendEvent('WINDOW_BLUR', 'Evaluation window lost focus');
+    const onFocus = () => sendEvent('WINDOW_FOCUS', 'Evaluation window regained focus');
+    const onOffline = () => sendEvent('DISCONNECTED', 'Browser went offline');
+    const onOnline = () => {
+      sendEvent('RECONNECTED', 'Browser reconnected online');
+      const activeId = evalSessionIdRef.current;
+      if (activeId && sebTokenRef.current) {
+        axios.post(`/api/seb/session/${activeId}/heartbeat`, {}, { headers: sebHeaders() }).catch(() => {});
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+
+    return () => {
+      cancelled = true;
+      if (hbInterval) clearInterval(hbInterval);
+      if (uiTickInterval) clearInterval(uiTickInterval);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+
+      const closingId = evalSessionIdRef.current;
+      const closingSebTok = sebTokenRef.current;
+      const facTok = localStorage.getItem('facultyToken');
+      if (closingId && closingSebTok && facTok) {
+        evalSessionIdRef.current = null;
+        fetch(`/api/seb/session/${closingId}/end`, {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${facTok}`, 'X-SEB-Session-Token': closingSebTok },
+          body: JSON.stringify({ status: 'DRAFT_SAVED', isSubmission: false })
+        }).catch(() => {});
+      }
+    };
+  }, [sheetId, sebSessionToken]);
 
   const openDoubtModal = (qNum, evaluationId, currentMark, maxMark) => {
     const qDoubts = sheetDoubts.filter(d => Number(d.questionNumber) === Number(qNum));
@@ -385,13 +514,14 @@ export default function FacultyEvaluationPage() {
       setMessage(''); setErrorMessage('');
       await axios.put(`/api/faculty/evaluations/sheet/${sheetId}/draft`,
         { updates: rows.map(r => ({ evaluationId: r.evaluationId, marksObtained: r.marksObtained, review: r.review })) },
-        { headers: { Authorization: `Bearer ${localStorage.getItem('facultyToken')}` } }
+        { headers: sebHeaders() }
       );
+      evalSessionIdRef.current = null;
       if (document.fullscreenElement && document.exitFullscreen) {
         document.exitFullscreen().catch(() => {});
       }
       navigate('/faculty/assignments', { state: { message: 'Draft saved successfully.' } });
-    } catch (err) { setErrorMessage(err.response?.data?.message || 'Unable to save.'); }
+    } catch (err) { if (!handleSebAuthError(err)) setErrorMessage(err.response?.data?.message || 'Unable to save.'); }
   };
 
   const handleSubmit = async () => {
@@ -401,13 +531,14 @@ export default function FacultyEvaluationPage() {
       setMessage(''); setErrorMessage('');
       await axios.put(`/api/faculty/evaluations/sheet/${sheetId}/submit`,
         { updates: rows.map(r => ({ evaluationId: r.evaluationId, marksObtained: r.marksObtained, review: r.review })) },
-        { headers: { Authorization: `Bearer ${localStorage.getItem('facultyToken')}` } }
+        { headers: sebHeaders() }
       );
+      evalSessionIdRef.current = null;
       if (document.fullscreenElement && document.exitFullscreen) {
         document.exitFullscreen().catch(() => {});
       }
       navigate('/faculty/assignments', { state: { message: 'Valuation completed successfully.' } });
-    } catch (err) { setErrorMessage(err.response?.data?.message || 'Unable to complete evaluation.'); }
+    } catch (err) { if (!handleSebAuthError(err)) setErrorMessage(err.response?.data?.message || 'Unable to complete evaluation.'); }
   };
 
   useEffect(() => {
@@ -493,6 +624,18 @@ export default function FacultyEvaluationPage() {
       }}
     >
 
+      {!sebSessionToken && (
+        <SebGuardModal
+          initialError={sebBlockedReason}
+          onBack={() => navigate('/faculty/assignments')}
+          onUnlocked={(data) => {
+            setSebBlockedReason('');
+            setSebSessionToken(data.sebSessionToken);
+            if (data.heartbeatIntervalSec) setHeartbeatSec(data.heartbeatIntervalSec);
+          }}
+        />
+      )}
+
       {/* Workspace header */}
       <div style={{
         padding: '0 20px',
@@ -540,6 +683,27 @@ export default function FacultyEvaluationPage() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          {evalSessionId && (
+            <span
+              title={`Server-verified paper checking time (heartbeat every ${heartbeatSec}s). Quit password required to exit SEB.`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '3px 10px',
+                borderRadius: '20px',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                background: 'var(--success-bg)',
+                color: 'var(--success)',
+                border: '1px solid var(--success-border)',
+                fontVariantNumeric: 'tabular-nums'
+              }}
+            >
+              <span>? {formatDuration(elapsedDisplaySec)}</span>
+              <span style={{ opacity: 0.7 }}>? SEB Tracked</span>
+            </span>
+          )}
           {/* Marks Evaluation Panel Toggle Button */}
           <button
             type="button"

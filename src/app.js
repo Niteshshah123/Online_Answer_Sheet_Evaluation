@@ -7,8 +7,10 @@ const facultyRoutes = require('./controllers/facultyController');
 const studentRoutes = require('./controllers/studentController');
 const notificationRoutes = require('./controllers/notificationController');
 const errorHandler = require('./middleware/errorHandler');
+const sebRoutes = require('./controllers/sebController');
 
 const app = express();
+app.set('trust proxy', true);
 
 app.use(cors());
 app.use(express.json());
@@ -21,6 +23,7 @@ const upload = multer({ storage });
 app.use('/uploads', express.static(path.join(__dirname, '..', 'public', 'uploads')));
 
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/seb', sebRoutes);
 app.use('/api/admin', upload.single('file'), adminRoutes);
 app.use('/api/faculty', upload.single('file'), facultyRoutes);
 app.use('/api/student', upload.single('file'), studentRoutes);

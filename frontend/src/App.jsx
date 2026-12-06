@@ -12,6 +12,7 @@ import ImportPage from './pages/ImportPage';
 import UnlockPage from './pages/UnlockPage';
 import AuditLogsPage from './pages/AuditLogsPage';
 import ReportsPage from './pages/ReportsPage';
+import SebMonitoringPage from './pages/SebMonitoringPage';
 import FacultyAssignmentsPage from './pages/FacultyAssignmentsPage';
 import FacultyEvaluationPage from './pages/FacultyEvaluationPage';
 import TeachersPage from './pages/TeachersPage';
@@ -64,6 +65,7 @@ function App() {
         <Route path="/unlock" element={<UnlockPage />} />
         <Route path="/audit-logs" element={<AuditLogsPage />} />
         <Route path="/reports" element={<ReportsPage />} />
+        <Route path="/seb-monitoring" element={<SebMonitoringPage />} />
       </Route>
 
       {/* Faculty Evaluator Portal */}

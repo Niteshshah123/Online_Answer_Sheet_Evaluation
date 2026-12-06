@@ -310,3 +310,39 @@ For development & testing (configured strictly in `.env`, **never hardcoded** in
 - **Axios 401 Global Redirect Interference (`frontend/src/main.jsx`):** Existing interceptor logs faculty out on `401`, leaving `403` to components. *Mitigation:* `sebMiddleware` strictly returns `403` (never `401`) for SEB/secondary-password blocks so faculty are never unexpectedly logged out to `/faculty/login`.
 - **Marks Submission Disruption:** Errors in time-tracking must never block marks saving. *Mitigation:* Wrap session-closure calls inside `FacultyEvaluationService` in non-fatal `try/catch` blocks.
 - **Existing Portals & Tests:** Admin and Student portals remain unguarded by `sebMiddleware`, ensuring zero regression to Admin exam management, Excel import/export, or Student doubt raising.
+
+
+---
+
+## 13. Phase 2 Implementation Notes & Windows SEB Setup Guide
+
+### Status: Implemented
+All components planned above have been implemented, unit-tested (`test/sebService.test.js` + existing test suites), and built for production (`frontend/dist`). Note one slight consolidation from the original list: Admin monitoring endpoints (`GET /api/seb/admin/monitoring`) were exposed cleanly on `src/controllers/sebController.js` under `authMiddleware` (Admin) rather than duplicating routes in `adminController.js`.
+
+### Step-by-Step Instructions to Download, Install & Test Safe Exam Browser (Windows)
+1. **Download SEB for Windows:**
+   - Visit `https://safeexambrowser.org/download_en.html` and download **Safe Exam Browser 3.x for Windows**.
+   - Run the installer (`SEB_SetupBundle.exe`) and complete installation.
+2. **Start Your Local Backend & Frontend:**
+   - Backend (`port 3000`): `npm run dev` (from repository root).
+   - Frontend (`port 5173`): `cd frontend && npm run dev`.
+3. **Download & Launch `.seb` Configuration (Once Only):**
+   - Open Chrome/Edge and log in to the Faculty Portal (`/faculty/login`), go to **Assigned Papers** (`/faculty/assignments`).
+   - Click **Download .seb Config** (downloads `Amrita_Evaluation_Portal.seb` — keep this file; you do **not** need to re-download it for each paper) or click **Launch SEB** (`seb://...`).
+   - Double-click `Amrita_Evaluation_Portal.seb` to open the locked SEB environment.
+4. **Authenticate & Evaluate Multiple Papers in One Session:**
+   - Sign in as faculty inside SEB.
+   - Click **Open Sheet** on Paper 1 -> enter the **Secondary Evaluation Access Password** (`SEB_SECONDARY_PASSWORD` from `.env`, dev default `EvalDev@2026`).
+   - Once unlocked, you can check Paper 1 -> Save Draft / Complete Evaluation -> return to **Assigned Papers** -> open Paper 2, 3, 4, 5 seamlessly inside the same SEB session. Each paper records its own `EvaluationSession` start/end/active time in MongoDB.
+5. **Exiting SEB:**
+   - Click the SEB quit button or press `Ctrl+Q` -> SEB prompts for the **Quit Password** (`SEB_QUIT_PASSWORD` from `.env`, dev default `SebQuit@2026`).
+6. **Optional — Encrypting `.seb` & Using Browser Exam Key (BEK):**
+   - Open `Amrita_Evaluation_Portal.seb` with **SEB Configuration Tool** (installed with SEB on Windows) -> *Exam* tab -> copy **Browser Exam Key** and **Config Key** if you re-save/encrypt `.seb`, paste them into `SEB_BROWSER_EXAM_KEY` and `SEB_CONFIG_KEY_OVERRIDE` in `.env`, and restart the backend.
+7. **Changing Temporary Development Passwords Later:**
+   - Open local `.env` (never committed to Git).
+   - Update `SEB_SECONDARY_PASSWORD`, `SEB_QUIT_PASSWORD`, `SEB_ADMIN_PASSWORD`, and `SEB_SESSION_SECRET`.
+   - Restart the backend (`npm run dev` / `npm start`) and re-download `Amrita_Evaluation_Portal.seb`.
+
+### Master Password & Troubleshooting Background Services
+- **Unified Master Password (`SEB_MASTER_PASSWORD`):** Set in `.env` (dev default: `SebMaster@2026`). When `SEB_QUIT_PASSWORD` and `SEB_ADMIN_PASSWORD` are left blank in `.env`, `.seb` uses `SEB_MASTER_PASSWORD` for both SEB Quit/Lock-Screen Unlock (`hashedQuitPassword`) and SEB Config Settings (`hashedAdminPassword`), and `SebService.validateSecondaryPassword` accepts **both** `SEB_SECONDARY_PASSWORD` (`EvalDev@2026`) and `SEB_MASTER_PASSWORD` (`SebMaster@2026`). This means **`SebMaster@2026` works on every SEB prompt and web gate** (re-download `.seb` after changing `.env`).
+- **Background Remote Desktop Services & Dev Browser (`remoting_host.exe` / `chrome.exe`):** SEB's built-in prohibited process list blocks remote desktop Windows Services by default (`Access is denied` triggers the SEB Lock Screen). For temporary dev convenience, `SEB_ALLOW_REMOTING_HOST=true` and `SEB_ALLOW_CHROME=true` in `.env` deactivate `remoting_host.exe` and `chrome.exe` in `.seb` so Chrome and Chrome Remote Desktop can stay running in the background; set both to `false` in `.env` when ready for strict exam lockdown.

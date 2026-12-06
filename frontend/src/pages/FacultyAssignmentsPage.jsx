@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
+import { getSebUrls, readSebClientProof } from '../components/SebGuardModal';
 
 const STATUS_CONFIG = {
   COMPLETED:        { dot: '#16a34a', bg: 'var(--success-bg)', color: 'var(--success)', border: 'var(--success-border)' },
@@ -81,6 +82,7 @@ export default function FacultyAssignmentsPage() {
   const [items, setItems] = useState([]);
   const [doubts, setDoubts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [sebStatus, setSebStatus] = useState(null);
   const [doubtLoading, setDoubtLoading] = useState(false);
   const [viewMode, setViewMode] = useState('card'); // 'card' | 'table'
   const [actionMessage, setActionMessage] = useState('');
@@ -147,6 +149,25 @@ export default function FacultyAssignmentsPage() {
   useEffect(() => {
     load();
     loadDoubts();
+    (async () => {
+      try {
+        const proof = await readSebClientProof();
+        const token = localStorage.getItem('facultyToken');
+        const res = await axios.post(
+          '/api/seb/status',
+          {
+            pageUrl: proof.pageUrl,
+            initialPageUrl: proof.initialPageUrl,
+            jsConfigKeyHash: proof.jsConfigKeyHash,
+            jsBrowserExamKeyHash: proof.jsBrowserExamKeyHash
+          },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        setSebStatus(res.data?.data || null);
+      } catch {
+        // non-blocking status check
+      }
+    })();
   }, []);
 
   useEffect(() => {
@@ -439,6 +460,57 @@ export default function FacultyAssignmentsPage() {
 
       {actionMessage && <div className="alert alert-success">{actionMessage}</div>}
       {errorMessage && <div className="alert alert-error">{errorMessage}</div>}
+
+      {sebStatus && (() => {
+        const { downloadUrl, launchUrl } = getSebUrls();
+        const isSafe = sebStatus.sebClientVerified;
+        const isEnforced = sebStatus.enforceSeb;
+        return (
+          <div style={{
+            background: isSafe ? 'var(--success-bg)' : (isEnforced ? 'var(--warning-bg)' : 'var(--bg-subtle)'),
+            border: `1px solid ${isSafe ? 'var(--success-border)' : (isEnforced ? 'var(--warning-border)' : 'var(--border)')}`,
+            borderRadius: '10px',
+            padding: '12px 16px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '12px'
+          }}>
+            <div style={{ fontSize: '0.8rem', color: isSafe ? 'var(--success)' : 'var(--text-primary)' }}>
+              <strong>
+                {isSafe
+                  ? 'Safe Exam Browser Active'
+                  : (isEnforced ? 'Safe Exam Browser Required for Paper Checking' : 'Safe Exam Browser Ready (Dev Mode)')}
+              </strong>
+              <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                {isSafe
+                  ? 'Verified SEB session detected. You can check all assigned papers inside this session without re-downloading configuration.'
+                  : 'Download the .seb configuration file once (or click Launch SEB) to open the locked checking environment for all your papers.'}
+              </div>
+            </div>
+            {!isSafe && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <a
+                  href={launchUrl}
+                  className="btn btn-primary btn-sm"
+                  style={{ fontSize: '0.75rem', textDecoration: 'none' }}
+                >
+                  Launch SEB
+                </a>
+                <a
+                  href={downloadUrl}
+                  download="Amrita_Evaluation_Portal.seb"
+                  className="btn btn-secondary btn-sm"
+                  style={{ fontSize: '0.75rem', textDecoration: 'none' }}
+                >
+                  Download .seb Config
+                </a>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ────────────────────────────────────────────────────────
           MAIN TOP NAVIGATION TABS (VALUATION vs DOUBTS)

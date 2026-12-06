@@ -1,5 +1,9 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+
+if (typeof window !== 'undefined' && !window.__SEB_INITIAL_PAGE_URL__) {
+  window.__SEB_INITIAL_PAGE_URL__ = window.location.href;
+}
 import { BrowserRouter } from 'react-router-dom';
 import axios from 'axios';
 import App from './App';

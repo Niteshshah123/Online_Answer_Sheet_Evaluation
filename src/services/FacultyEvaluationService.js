@@ -159,6 +159,11 @@ class FacultyEvaluationService {
     }
 
     await AuditLogRepository.create({ action: 'FACULTY_DRAFT_SAVE', performedBy: facultyEmail, details: `Draft save for sheet ${sheetId}` });
+    try {
+      await require('./SebService').completeActiveSessionForSheet(faculty._id, sheet._id, 'DRAFT_SAVED', false);
+    } catch (err) {
+      console.warn('[SEB] Non-blocking session close error on draft save:', err.message);
+    }
     return { success: true };
   }
 
@@ -220,6 +225,11 @@ class FacultyEvaluationService {
     }
 
     await AuditLogRepository.create({ action: 'FACULTY_SUBMIT', performedBy: facultyEmail, details: `Submitted section evaluations for sheet ${sheetId}` });
+    try {
+      await require('./SebService').completeActiveSessionForSheet(faculty._id, sheet._id, 'COMPLETED', true);
+    } catch (err) {
+      console.warn('[SEB] Non-blocking session close error on submit:', err.message);
+    }
     return { success: true };
   }
 
