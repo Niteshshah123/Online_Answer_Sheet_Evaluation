@@ -49,7 +49,7 @@ router.put('/teachers/:id', authMiddleware, async (req, res, next) => {
 
 router.delete('/teachers/:id', authMiddleware, async (req, res, next) => {
   try {
-    const result = await adminFacade.deleteTeacher(req.params.id);
+    const result = await adminFacade.deleteTeacher(req.params.id, req.user.email);
     res.json({ success: true, data: result });
   } catch (error) {
     next(error);
@@ -68,7 +68,11 @@ router.get('/dashboard', authMiddleware, async (req, res, next) => {
 router.post('/excel/preview', authMiddleware, async (req, res, next) => {
   try {
     if (!req.file) {
-      throw new AppError('Excel file is required', 400);
+      throw new AppError('Excel or CSV file is required', 400);
+    }
+    const ext = path.extname(req.file.originalname || '').toLowerCase();
+    if (ext && !['.xlsx', '.xls', '.csv'].includes(ext)) {
+      throw new AppError('Only .xlsx, .xls, and .csv files are supported.', 400);
     }
     const rows = await adminFacade.previewExcel(req.file.buffer);
     res.json({
@@ -105,7 +109,11 @@ router.post('/excel/upload', authMiddleware, async (req, res, next) => {
       return res.json({ success: true, data: result });
     }
     if (!req.file) {
-      throw new AppError('Excel file is required', 400);
+      throw new AppError('Excel or CSV file is required', 400);
+    }
+    const ext = path.extname(req.file.originalname || '').toLowerCase();
+    if (ext && !['.xlsx', '.xls', '.csv'].includes(ext)) {
+      throw new AppError('Only .xlsx, .xls, and .csv files are supported.', 400);
     }
     const result = await adminFacade.importExcel(req.file.buffer);
     res.json({ success: true, data: result });

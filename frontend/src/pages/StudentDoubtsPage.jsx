@@ -104,16 +104,6 @@ export default function StudentDoubtsPage() {
         </div>
       )}
 
-      {/* Header */}
-      <div style={{ marginBottom: '24px' }}>
-        <h1 style={{ margin: '0 0 6px 0', fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span>✋ Doubts & Teacher Clarifications</span>
-        </h1>
-        <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-          Track queries raised on your evaluated answer sheets, communicate with faculty evaluators, and review clarification history.
-        </p>
-      </div>
-
       {/* Stat Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', marginBottom: '24px' }}>
         <div style={{

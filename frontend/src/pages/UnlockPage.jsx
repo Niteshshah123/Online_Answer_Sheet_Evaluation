@@ -56,21 +56,16 @@ export default function UnlockPage() {
 
   return (
     <div>
-      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div>
-          <h1>Unlock Requests</h1>
-          <p>Review and approve faculty requests to re-evaluate locked answer sheets.</p>
-        </div>
-        {requests.length > 0 && (
-          <span className="badge badge-amber" style={{ marginTop: '4px' }}>{requests.length} pending</span>
-        )}
-      </div>
-
       {message && <div className="alert alert-success">{message}</div>}
       {error && <div className="alert alert-error">{error}</div>}
 
       <div className="card">
-        <div className="card-header"><h2>Pending Requests</h2></div>
+        <div className="card-header">
+          <h2>Pending Requests</h2>
+          {requests.length > 0 && (
+            <span className="badge badge-amber">{requests.length} pending</span>
+          )}
+        </div>
 
         {requests.length === 0 ? (
           <div className="empty-state">

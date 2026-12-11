@@ -84,8 +84,9 @@ export default function ImportPage() {
   // ----------------------------------------------------
   const handleExcelFile = async (selectedFile) => {
     if (!selectedFile) return;
-    if (!selectedFile.name.endsWith('.xlsx') && !selectedFile.name.endsWith('.xls')) {
-      setError('Only .xlsx or .xls Excel files are accepted.');
+    const lowerName = (selectedFile.name || '').toLowerCase();
+    if (!lowerName.endsWith('.xlsx') && !lowerName.endsWith('.xls') && !lowerName.endsWith('.csv')) {
+      setError('Only .xlsx, .xls, or .csv files are accepted.');
       return;
     }
 
@@ -107,7 +108,7 @@ export default function ImportPage() {
         rows: data.rows || []
       });
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to parse Excel file. Please check column headers and format.');
+      setError(err.response?.data?.message || 'Failed to parse file. Please check column headers and format.');
       setStagedData(null);
     } finally {
       setLoadingPreview(false);
@@ -368,11 +369,6 @@ export default function ImportPage() {
 
   return (
     <div>
-      <div className="page-header">
-        <h1>Evaluation Roster &amp; Answer Sheet Management</h1>
-        <p>Import students, examinations, answer sheet PDFs, and faculty valuation assignments bulk-wise or through direct entry.</p>
-      </div>
-
       {message && <div className="alert alert-success">{message}</div>}
       {error && <div className="alert alert-error">{error}</div>}
 
@@ -423,7 +419,7 @@ export default function ImportPage() {
             <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '20px', alignItems: 'start' }}>
               {/* Upload Dropzone */}
               <div className="card">
-                <div className="card-header"><h2>Upload Excel File</h2></div>
+                <div className="card-header"><h2>Upload Excel / CSV File</h2></div>
                 <div className="card-body">
                   <div
                     onDragOver={e => { e.preventDefault(); setDragging(true); }}
@@ -446,15 +442,15 @@ export default function ImportPage() {
                       <UploadIcon />
                     </div>
                     <p style={{ fontWeight: 600, fontSize: '0.95rem', color: 'var(--text-secondary)', marginBottom: '4px' }}>
-                      {loadingPreview ? 'Reading workbook records...' : 'Drop Excel workbook here or click to browse'}
+                      {loadingPreview ? 'Reading file records...' : 'Drop Excel or CSV file here or click to browse'}
                     </p>
                     <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                      Supports .xlsx and .xls (Files will be staged for review before committing to database)
+                      Supports .xlsx, .xls, and .csv (Files will be staged for review before committing to database)
                     </p>
                     <input
                       id="excelFileInput"
                       type="file"
-                      accept=".xlsx,.xls"
+                      accept=".xlsx,.xls,.csv"
                       style={{ display: 'none' }}
                       onChange={e => handleExcelFile(e.target.files[0])}
                     />
@@ -538,7 +534,7 @@ export default function ImportPage() {
                       <input
                         id="excelFileInput"
                         type="file"
-                        accept=".xlsx,.xls"
+                        accept=".xlsx,.xls,.csv"
                         style={{ display: 'none' }}
                         onChange={e => handleExcelFile(e.target.files[0])}
                       />

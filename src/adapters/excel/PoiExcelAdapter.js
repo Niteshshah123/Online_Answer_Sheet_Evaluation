@@ -3,7 +3,17 @@ const ExcelAdapter = require('./ExcelAdapter');
 
 class PoiExcelAdapter extends ExcelAdapter {
   async read(fileBuffer) {
-    const workbook = xlsx.read(fileBuffer, { type: 'buffer' });
+    let buffer = fileBuffer;
+    if (
+      Buffer.isBuffer(buffer) &&
+      buffer.length >= 3 &&
+      buffer[0] === 0xef &&
+      buffer[1] === 0xbb &&
+      buffer[2] === 0xbf
+    ) {
+      buffer = buffer.subarray(3);
+    }
+    const workbook = xlsx.read(buffer, { type: 'buffer', codepage: 65001, raw: true });
     const sheetName = workbook.SheetNames[0];
     const sheet = workbook.Sheets[sheetName];
     const rows = xlsx.utils.sheet_to_json(sheet, { defval: '' });

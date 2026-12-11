@@ -1064,7 +1064,8 @@ input, select, textarea { color: var(--text-primary); }
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
-  width: 300px;
+  width: 340px;
+  max-width: 92vw;
   background: var(--bg-white);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -1163,7 +1164,7 @@ input, select, textarea { color: var(--text-primary); }
 .cal-todos {
   border-top: 1px solid var(--border);
   padding: 12px 14px 14px;
-  max-height: 220px;
+  max-height: 290px;
   overflow-y: auto;
 }
 .cal-todos-header {
@@ -1266,11 +1267,58 @@ input, select, textarea { color: var(--text-primary); }
 .cal-todo-item:hover .cal-todo-del { opacity: 1; }
 .cal-todo-del:hover { color: #c0392b; }
 
+.cal-options-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.cal-select {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  font-size: 0.7rem;
+  background: var(--bg-white);
+  color: var(--text-secondary);
+  outline: none;
+}
+.cal-select:focus { border-color: var(--amrita-maroon); }
+.cal-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 0.65rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.cal-remind-btn {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 0.72rem;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  opacity: 0.75;
+  flex-shrink: 0;
+}
+.cal-remind-btn:hover { opacity: 1; background: var(--bg-white); }
+.cal-status-msg {
+  font-size: 0.68rem;
+  color: var(--amrita-maroon);
+  background: var(--accent-light);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  margin-bottom: 8px;
+}
+
 [data-theme='dark'] .cal-panel { background: #1e293b; border-color: #2d3f55; }
 [data-theme='dark'] .cal-header { background: #162032; border-color: #2d3f55; }
 [data-theme='dark'] .cal-todos { border-color: #2d3f55; }
 [data-theme='dark'] .cal-todo-item { background: #162032; border-color: #2d3f55; }
 [data-theme='dark'] .cal-todo-input { background: #162032; border-color: #2d3f55; color: var(--text-primary); }
+[data-theme='dark'] .cal-select { background: #162032; border-color: #2d3f55; color: var(--text-primary); }
 
 /* ?????????????????????????????????????????
    PROFILE MODAL

@@ -366,23 +366,13 @@ export default function Layout() {
                 <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
               </svg>
             </button>
-            {/* Search bar */}
-            <div style={{
-              display: 'flex', alignItems: 'center', gap: '8px',
-              background: 'var(--bg-subtle)', border: '1px solid var(--border)',
-              borderRadius: '8px', padding: '6px 14px', minWidth: '260px', maxWidth: '400px', flex: 1
-            }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-              </svg>
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', userSelect: 'none' }}>
-                Search students, exams, faculty, or anything...
-              </span>
-              <span style={{
-                marginLeft: 'auto', fontSize: '0.65rem', fontWeight: 600, color: 'var(--text-muted)',
-                background: 'var(--bg-white)', border: '1px solid var(--border)',
-                borderRadius: '4px', padding: '1px 6px'
-              }}>Ctrl K</span>
+            <div className="topbar-page-info">
+              <div className="topbar-breadcrumb">
+                <span>Admin Portal</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                <span>{subtitle || title}</span>
+              </div>
+              <div className="topbar-title">{title}</div>
             </div>
           </div>
 
@@ -404,7 +394,7 @@ export default function Layout() {
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
               </button>
-              {calOpen && <CalendarPanel onClose={() => setCalOpen(false)} />}
+              {calOpen && <CalendarPanel tokenKey="adminToken" role="ADMIN" onClose={() => setCalOpen(false)} />}
             </div>
 
             <div className="topbar-divider" />

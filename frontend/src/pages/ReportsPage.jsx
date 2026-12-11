@@ -20,11 +20,6 @@ export default function ReportsPage() {
 
   return (
     <div>
-      <div className="page-header">
-        <h1>Operational Reports</h1>
-        <p>Summarized counts for examinations, students, and evaluation activity.</p>
-      </div>
-
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px', marginBottom: '20px' }}>
         {[
           { label: 'Total Examinations', value: report?.totalExams ?? 0, colorClass: 'stat-card-maroon' },

@@ -13,7 +13,7 @@ const QuestionEvaluation = require('./src/models/entities/questionEvaluationMode
 const AuditLog = require('./src/models/entities/auditLogModel');
 
 async function seed() {
-  const mongoUri = process.env.MONGO_URI || 'mongodb://localhost:27017/online_valuation';
+  const mongoUri = process.env.MONGO_URI;
   console.log('Connecting to MongoDB...');
 
   await mongoose.connect(mongoUri);

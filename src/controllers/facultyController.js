@@ -10,8 +10,27 @@ const router = express.Router();
 router.post('/login', async (req, res, next) => {
   try {
     const { email, password } = req.body;
-    const result = await require('../services/AuthService').login(email, password);
-    if (result.user?.role !== 'FACULTY') throw new AppError('Access denied', 403);
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || !password) {
+      throw new AppError('Email and password are required', 400);
+    }
+    const User = require('../models/entities/userModel');
+    const FacultyRepository = require('../repositories/FacultyRepository');
+    const escaped = cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const user = await User.findOne({ email: new RegExp(`^${escaped}$`, 'i') });
+    if (!user) {
+      throw new AppError("Account doesn't exist", 404);
+    }
+    if (user.role !== 'FACULTY') {
+      throw new AppError('Access denied', 403);
+    }
+    const faculty =
+      (await FacultyRepository.findByUserId(user._id)) ||
+      (await FacultyRepository.findByEmail(user.email));
+    if (!faculty) {
+      throw new AppError("Account doesn't exist", 404);
+    }
+    const result = await require('../services/AuthService').login(user.email, password);
     res.json({ success: true, data: result });
   } catch (error) {
     next(error);
@@ -84,10 +103,15 @@ router.put('/evaluations/:evaluationId', facultyAuthMiddleware, sebMiddleware, a
 router.post('/evaluations/:evaluationId/submit', facultyAuthMiddleware, sebMiddleware, async (req, res, next) => {
   try {
     const QuestionEvaluationRepository = require('../repositories/QuestionEvaluationRepository');
+    const FacultyRepository = require('../repositories/FacultyRepository');
     const evaluation = await QuestionEvaluationRepository.findById(req.params.evaluationId);
     if (!evaluation) return res.status(404).json({ success: false, message: 'Evaluation not found' });
+    const faculty = await FacultyRepository.findOne({ email: req.user.email });
+    if (!faculty || String(evaluation.facultyId) !== String(faculty._id)) {
+      throw new AppError('Access denied', 403);
+    }
     // gather all evaluations for this sheet and faculty
-    const evs = await QuestionEvaluationRepository.findAll({ sheetId: evaluation.sheetId, facultyId: evaluation.facultyId });
+    const evs = await QuestionEvaluationRepository.findAll({ sheetId: evaluation.sheetId, facultyId: faculty._id });
     const updates = evs.map((ev) => ({ evaluationId: ev._id, marksObtained: ev.marksObtained, review: ev.review }));
     const result = await facultyEvaluationService.submitSheet(req.user.email, evaluation.sheetId.toString(), updates);
     res.json({ success: true, data: result });
@@ -99,8 +123,13 @@ router.post('/evaluations/:evaluationId/submit', facultyAuthMiddleware, sebMiddl
 router.post('/evaluations/:evaluationId/request-unlock', facultyAuthMiddleware, async (req, res, next) => {
   try {
     const QuestionEvaluationRepository = require('../repositories/QuestionEvaluationRepository');
+    const FacultyRepository = require('../repositories/FacultyRepository');
     const evaluation = await QuestionEvaluationRepository.findById(req.params.evaluationId);
     if (!evaluation) return res.status(404).json({ success: false, message: 'Evaluation not found' });
+    const faculty = await FacultyRepository.findOne({ email: req.user.email });
+    if (!faculty || String(evaluation.facultyId) !== String(faculty._id)) {
+      throw new AppError('Access denied', 403);
+    }
     // request unlock for the entire sheet (paper) for this faculty
     const result = await facultyEvaluationService.requestUnlock(req.user.email, evaluation.sheetId.toString());
     res.json({ success: true, data: result });
