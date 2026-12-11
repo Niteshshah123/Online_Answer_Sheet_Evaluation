@@ -73,11 +73,7 @@ export default function SebMonitoringPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
-          <h1>SEB Session &amp; Time Monitoring</h1>
-          <p>Server-tracked paper-wise checking time, interruptions, focus-loss telemetry, and SEB verification logs.</p>
-        </div>
+      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
         <button type="button" className="btn btn-secondary btn-sm" onClick={loadMonitoring} disabled={loading}>
           {loading ? 'Refreshing...' : 'Refresh Telemetry'}
         </button>

@@ -19,6 +19,24 @@ function normalizeEmail(email) {
 const NotificationService = require('./NotificationService');
 
 class DoubtService {
+  async assertStudentOwnsSheet(user, student, sheet, normalizedEmail) {
+    const ownsByStudentId = Boolean(student && String(sheet.studentId) === String(student._id));
+    if (ownsByStudentId) return;
+
+    if (sheet.studentId) {
+      const sheetOwner = await StudentRepository.findById(sheet.studentId);
+      if (
+        sheetOwner &&
+        (normalizeEmail(sheetOwner.email) === normalizedEmail ||
+          (sheetOwner.userId && String(sheetOwner.userId) === String(user._id)))
+      ) {
+        return;
+      }
+    }
+
+    throw new AppError('Access denied: You can only access doubts for your own answer sheet', 403);
+  }
+
   async raiseDoubt({ studentEmail, sheetId, questionNumber, category, comment }) {
     if (!comment || !String(comment).trim()) {
       throw new AppError('Comment is required to raise a doubt', 400);
@@ -40,9 +58,7 @@ class DoubtService {
       throw new AppError('Answer sheet not found', 404);
     }
 
-    if (String(sheet.studentId) !== String(student._id) && String(student.userId) !== String(user._id)) {
-      throw new AppError('Access denied: You can only raise doubts for your own answer sheet', 403);
-    }
+    await this.assertStudentOwnsSheet(user, student, sheet, normalized);
 
     const exam = await ExamRepository.findById(sheet.examId);
     if (!exam) {
@@ -143,11 +159,16 @@ class DoubtService {
       throw new AppError('Student not found', 404);
     }
 
+    const student = await StudentRepository.findByEmailOrUserId(normalized, user._id);
     let doubts = [];
     if (sheetId) {
-      doubts = await DoubtRepository.findBySheetId(sheetId);
+      const sheet = await AnswerSheetRepository.findById(sheetId);
+      if (!sheet) {
+        throw new AppError('Answer sheet not found', 404);
+      }
+      await this.assertStudentOwnsSheet(user, student, sheet, normalized);
+      doubts = await DoubtRepository.findBySheetId(sheet._id);
     } else {
-      const student = await StudentRepository.findByEmailOrUserId(normalized, user._id);
       if (!student) {
         return [];
       }
@@ -226,9 +247,24 @@ class DoubtService {
       throw new AppError('Student not found', 404);
     }
 
+    const student = await StudentRepository.findByEmailOrUserId(normalized, user._id);
     const doubt = await DoubtRepository.findById(doubtId);
     if (!doubt) {
       throw new AppError('Doubt not found', 404);
+    }
+
+    const ownsByStudentId = Boolean(student && String(doubt.studentId) === String(student._id));
+    let ownsByOwnerProfile = false;
+    if (!ownsByStudentId && doubt.studentId) {
+      const doubtOwner = await StudentRepository.findById(doubt.studentId);
+      if (doubtOwner) {
+        ownsByOwnerProfile =
+          normalizeEmail(doubtOwner.email) === normalized ||
+          (doubtOwner.userId && String(doubtOwner.userId) === String(user._id));
+      }
+    }
+    if (!ownsByStudentId && !ownsByOwnerProfile) {
+      throw new AppError('Access denied: You can only submit follow-ups for your own doubts', 403);
     }
 
     if (!followUpComment || !String(followUpComment).trim()) {
@@ -385,16 +421,64 @@ class DoubtService {
       throw new AppError('Faculty not found', 404);
     }
 
+    const faculty =
+      (await FacultyRepository.findByUserId(user._id)) ||
+      (await FacultyRepository.findByEmail(normalized)) ||
+      (await Faculty.findOne({ email: normalized }));
+    if (!faculty) {
+      throw new AppError('Faculty entity not found', 404);
+    }
+
     const doubt = await DoubtRepository.findById(doubtId);
     if (!doubt) {
       throw new AppError('Doubt not found', 404);
+    }
+
+    const exam = await ExamRepository.findById(doubt.examId);
+
+    const facIdSet = new Set([String(faculty._id), String(user._id)]);
+    const isMyFacId = Boolean(doubt.facultyId && facIdSet.has(String(doubt.facultyId)));
+
+    let isAuthorized = false;
+    let evaluation = null;
+
+    if (doubt.questionNumber) {
+      const qNum = Number(doubt.questionNumber);
+      evaluation = await QuestionEvaluation.findOne({
+        sheetId: doubt.sheetId,
+        questionNumber: qNum
+      });
+
+      if (evaluation && evaluation.facultyId) {
+        isAuthorized = facIdSet.has(String(evaluation.facultyId));
+      } else if (isMyFacId) {
+        isAuthorized = true;
+      } else {
+        const allocations = await QuestionAllocationRepository.findAll({
+          examId: doubt.examId,
+          facultyId: { $in: [faculty._id, user._id] }
+        });
+        isAuthorized = allocations.some(
+          (a) => qNum >= Number(a.fromQuestion) && qNum <= Number(a.toQuestion)
+        );
+      }
+    } else {
+      const isCourseInCharge = Boolean(
+        exam &&
+        exam.courseInChargeFacultyId &&
+        facIdSet.has(String(exam.courseInChargeFacultyId))
+      );
+      isAuthorized = isMyFacId || isCourseInCharge;
+    }
+
+    if (!isAuthorized) {
+      throw new AppError('Access denied: You are not assigned to this doubt or question.', 403);
     }
 
     if (!teacherReply || !String(teacherReply).trim()) {
       throw new AppError('Teacher response is required', 400);
     }
 
-    const exam = await ExamRepository.findById(doubt.examId);
     const isFinalSubmitted = Boolean(exam?.finalSubmittedToAdmin);
 
     // Save the teacher reply on the doubt record first
@@ -406,7 +490,6 @@ class DoubtService {
 
     // If doubt is linked to a specific question, update the question evaluation marks & remarks history
     if (doubt.questionNumber) {
-      const evaluation = await QuestionEvaluation.findOne({ sheetId: doubt.sheetId, questionNumber: doubt.questionNumber });
       if (evaluation) {
         // Handle marks adjustment if requested
         if (updatedMarks !== null && updatedMarks !== undefined) {
