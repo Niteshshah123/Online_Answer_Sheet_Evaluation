@@ -22,11 +22,6 @@ export default function AuditLogsPage() {
 
   return (
     <div>
-      <div className="page-header">
-        <h1>Audit Logs</h1>
-        <p>Immutable record of all administrative actions and system events.</p>
-      </div>
-
       <div className="card">
         <div className="card-header">
           <h2>System Events</h2>

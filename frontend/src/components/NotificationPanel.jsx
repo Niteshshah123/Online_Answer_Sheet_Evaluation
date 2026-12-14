@@ -162,6 +162,8 @@ export default function NotificationPanel({ tokenKey = 'token', onClose, onNavig
         return { icon: '💬', bg: 'var(--success-bg)', color: 'var(--success)' };
       case 'RESULT_PUBLISHED':
         return { icon: '📊', bg: 'rgba(56, 189, 248, 0.15)', color: 'var(--text-accent, #38bdf8)' };
+      case 'DEADLINE_REMINDER':
+        return { icon: '⏰', bg: 'var(--warning-bg)', color: 'var(--warning)' };
       default:
         return { icon: '🔔', bg: 'var(--bg-subtle)', color: 'var(--text-secondary)' };
     }

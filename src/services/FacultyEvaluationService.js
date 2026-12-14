@@ -16,6 +16,14 @@ class FacultyEvaluationService {
     const sheet = await AnswerSheetRepository.findById(sheetId);
     if (!sheet) throw new AppError('Answer sheet not found', 404);
 
+    const assignedEvaluations = await QuestionEvaluationRepository.findAll({
+      sheetId,
+      facultyId: faculty._id
+    });
+    if (!assignedEvaluations.length) {
+      throw new AppError('Access denied: You are not allocated to evaluate this answer sheet.', 403);
+    }
+
     const exam = await ExamRepository.findById(sheet.examId);
     const answerKeyUrl = exam ? (exam.answerKeyUrl || '') : '';
     const questionPaperUrl = exam ? (exam.questionPaperUrl || '') : '';
@@ -27,7 +35,13 @@ class FacultyEvaluationService {
     const allEvaluations = await QuestionEvaluationRepository.findAll({ sheetId });
 
     // Filter evaluations assigned specifically to the requesting faculty
-    const myEvaluations = allEvaluations.filter((ev) => ev.facultyId.toString() === faculty._id.toString());
+    const myEvaluations = allEvaluations.filter(
+      (ev) => ev.facultyId && ev.facultyId.toString() === faculty._id.toString()
+    );
+
+    if (myEvaluations.length === 0) {
+      throw new AppError('Access denied: You are not allocated to evaluate this answer sheet.', 403);
+    }
 
     // Build co-evaluators information
     const coEvaluatorsMap = new Map();
@@ -125,6 +139,14 @@ class FacultyEvaluationService {
     const sheet = await AnswerSheetRepository.findById(sheetId);
     if (!sheet) throw new AppError('Answer sheet not found', 404);
 
+    const assignedEvaluations = await QuestionEvaluationRepository.findAll({
+      sheetId,
+      facultyId: faculty._id
+    });
+    if (!assignedEvaluations.length) {
+      throw new AppError('Access denied: You are not allocated to evaluate this answer sheet.', 403);
+    }
+
     const exam = await ExamRepository.findById(sheet.examId);
 
     for (const update of updates || []) {
@@ -174,19 +196,17 @@ class FacultyEvaluationService {
     const sheet = await AnswerSheetRepository.findById(sheetId);
     if (!sheet) throw new AppError('Answer sheet not found', 404);
 
-    const exam = await ExamRepository.findById(sheet.examId);
-    if (exam?.finalSubmittedToAdmin) {
-      throw new AppError('Evaluation is permanently locked post Final Submission to Admin.', 403);
-    }
-
-    // Verify that ALL assigned evaluations for this faculty & sheet have a valid mark
     const assignedEvaluations = await QuestionEvaluationRepository.findAll({
       sheetId,
       facultyId: faculty._id
     });
-
     if (!assignedEvaluations.length) {
-      throw new AppError('No assigned questions found for this sheet', 400);
+      throw new AppError('Access denied: You are not allocated to evaluate this answer sheet.', 403);
+    }
+
+    const exam = await ExamRepository.findById(sheet.examId);
+    if (exam?.finalSubmittedToAdmin) {
+      throw new AppError('Evaluation is permanently locked post Final Submission to Admin.', 403);
     }
 
     const updateMap = new Map();
@@ -330,12 +350,17 @@ class FacultyEvaluationService {
 
     // Verify all answer sheets for this exam assigned to this faculty have 100% completed evaluations
     const answerSheets = await AnswerSheetRepository.findAll({ examId });
+    let assignedEvaluationCount = 0;
     for (const sheet of answerSheets) {
       const evals = await QuestionEvaluationRepository.findAll({ sheetId: sheet._id, facultyId: faculty._id });
+      assignedEvaluationCount += evals.length;
       const pendingCount = evals.filter((e) => e.marksObtained === null || e.marksObtained === undefined).length;
       if (pendingCount > 0) {
         throw new AppError(`Cannot Handover: You still have un-evaluated papers remaining for this section. Please complete 100% of your assigned questions first.`, 400);
       }
+    }
+    if (assignedEvaluationCount === 0) {
+      throw new AppError('Access denied: You are not allocated to this exam.', 403);
     }
 
     if (!exam.handedOverFacultyIds) exam.handedOverFacultyIds = [];
@@ -359,6 +384,15 @@ class FacultyEvaluationService {
 
     const exam = await ExamRepository.findById(examId);
     if (!exam) throw new AppError('Exam not found', 404);
+
+    const isCourseInCharge = exam.courseInChargeFacultyId && (
+      exam.courseInChargeFacultyId.toString() === faculty._id.toString() ||
+      (faculty.userId && exam.courseInChargeFacultyId.toString() === faculty.userId.toString())
+    );
+    const examAllocations = await QuestionAllocationRepository.findAll({ examId: exam._id, facultyId: faculty._id });
+    if (!isCourseInCharge && examAllocations.length === 0) {
+      throw new AppError('Access denied: You are not allocated to this exam.', 403);
+    }
 
     if (!exam.finalSubmittedToAdmin) {
       throw new AppError('Access Denied: Excel report export is restricted until Final Submission to Admin is completed.', 403);
@@ -410,6 +444,9 @@ class FacultyEvaluationService {
     if (!sheet) throw new AppError('Answer sheet not found', 404);
 
     const evaluations = await QuestionEvaluationRepository.findAll({ sheetId, facultyId: faculty._id });
+    if (!evaluations.length) {
+      throw new AppError('Access denied: You are not allocated to this answer sheet.', 403);
+    }
     for (const evaluation of evaluations) {
       if (evaluation.status === 'LOCKED' || evaluation.status === 'SUBMITTED') {
         evaluation.status = 'UNLOCK_REQUESTED';

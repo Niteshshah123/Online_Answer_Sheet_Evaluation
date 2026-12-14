@@ -34,20 +34,19 @@ export default function TeachersPage() {
 
   const handleDelete = async (id, name) => {
     if (!confirm(`Delete faculty account for "${name}"? This action cannot be undone.`)) return;
+    setMessage(''); setError('');
     try {
       await axios.delete(`/api/admin/teachers/${id}`, { headers: auth() });
       setMessage(`Faculty account for "${name}" has been removed.`);
-      load();
-    } catch { setError('Failed to delete faculty account.'); }
+      await load();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to delete faculty account.');
+      await load();
+    }
   };
 
   return (
     <div>
-      <div className="page-header">
-        <h1>Faculty Accounts</h1>
-        <p>Create and manage faculty accounts for the evaluation system.</p>
-      </div>
-
       {message && <div className="alert alert-success">{message}</div>}
       {error && <div className="alert alert-error">{error}</div>}
 

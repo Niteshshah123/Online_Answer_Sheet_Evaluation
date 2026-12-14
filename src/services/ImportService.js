@@ -36,9 +36,14 @@ class ImportService {
       throw new AppError('No data rows provided for import', 400);
     }
 
+    const touchedExams = new Map();
+
     for (const row of rows) {
       const student = await this.ensureStudent(row);
       const exam = await this.ensureExam(row);
+      if (exam && exam._id) {
+        touchedExams.set(String(exam._id), exam);
+      }
       const faculty = await this.ensureFacultyForRow(row, exam);
       if (faculty && !exam.courseInChargeFacultyId) {
         exam.courseInChargeFacultyId = faculty._id;
@@ -56,8 +61,7 @@ class ImportService {
       }
     }
 
-    const exams = await ExamRepository.findAll();
-    for (const exam of exams) {
+    for (const exam of touchedExams.values()) {
       await this.ensureAllocationsForExam(exam);
       await this.ensureEvaluationsForExam(exam);
     }
@@ -168,45 +172,48 @@ class ImportService {
   }
 
   async ensureFacultyForRow(row, exam) {
-    const facultyName = String(row.facultyName || '').trim();
-    const facultyEmail = String(row.facultyEmail || '').trim();
+    const rawNames = String(row.facultyName || '')
+      .split(/[,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const rawEmails = String(row.facultyEmail || '')
+      .split(/[,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
 
-    if (!facultyName || !facultyEmail) {
+    if (rawEmails.length === 0) {
       return null;
     }
 
-    let user = await User.findOne({ email: facultyEmail });
-    if (!user) {
-      const pass = 'faculty123';
-      const hashedPassword = await bcrypt.hash(pass, 10);
-      user = await User.create({
-        role: 'FACULTY',
-        email: facultyEmail,
-        password: hashedPassword,
-        name: facultyName
-      });
-    }
+    let firstFaculty = null;
 
-    let faculty = await FacultyRepository.findOne({ email: facultyEmail });
-    if (!faculty) {
-      faculty = await FacultyRepository.create({
-        userId: user._id,
-        name: facultyName,
-        email: facultyEmail
-      });
-    }
+    for (let i = 0; i < rawEmails.length; i += 1) {
+      const facultyEmail = rawEmails[i];
+      const facultyName = rawNames[i] || rawNames[0] || facultyEmail.split('@')[0];
+      if (!facultyName || !facultyEmail) continue;
 
-    const existingMapping = await FacultyMappingRepository.findOne({
-      course: exam.course,
-      subject: exam.subject,
-      semester: exam.semester,
-      section: exam.section,
-      examType: exam.examType,
-      facultyId: faculty._id
-    });
+      let user = await User.findOne({ email: facultyEmail });
+      if (!user) {
+        const pass = 'faculty123';
+        const hashedPassword = await bcrypt.hash(pass, 10);
+        user = await User.create({
+          role: 'FACULTY',
+          email: facultyEmail,
+          password: hashedPassword,
+          name: facultyName
+        });
+      }
 
-    if (!existingMapping) {
-      await FacultyMappingRepository.create({
+      let faculty = await FacultyRepository.findOne({ email: facultyEmail });
+      if (!faculty) {
+        faculty = await FacultyRepository.create({
+          userId: user._id,
+          name: facultyName,
+          email: facultyEmail
+        });
+      }
+
+      const existingMapping = await FacultyMappingRepository.findOne({
         course: exam.course,
         subject: exam.subject,
         semester: exam.semester,
@@ -214,9 +221,24 @@ class ImportService {
         examType: exam.examType,
         facultyId: faculty._id
       });
+
+      if (!existingMapping) {
+        await FacultyMappingRepository.create({
+          course: exam.course,
+          subject: exam.subject,
+          semester: exam.semester,
+          section: exam.section,
+          examType: exam.examType,
+          facultyId: faculty._id
+        });
+      }
+
+      if (!firstFaculty) {
+        firstFaculty = faculty;
+      }
     }
 
-    return faculty;
+    return firstFaculty;
   }
 
   async ensureAnswerSheet(studentId, examId, pdfUrl) {
@@ -240,31 +262,35 @@ class ImportService {
 
   async ensureAllocationsForExam(exam, forceResync = false) {
     const existingAllocations = await QuestionAllocationRepository.findByExam(exam._id);
-
-    // Fetch all faculty teaching this subject in this semester across all sections
-    let mappings = await FacultyMappingRepository.findBySubjectAndSemester(
-      exam.course,
-      exam.subject,
-      exam.semester,
-      exam.examType
-    );
-
-    if (!mappings || mappings.length === 0) {
-      mappings = await FacultyMappingRepository.findByExamContext(
-        exam.course,
-        exam.subject,
-        exam.semester,
-        exam.section,
-        exam.examType
-      );
-    }
-
-    if (!mappings || mappings.length === 0) {
+    if (exam.finalSubmittedToAdmin && existingAllocations.length > 0) {
       return;
     }
 
-    // Deduplicate and sort faculty IDs across all sections to ensure deterministic assignment
-    const cohortFacultyIds = Array.from(new Set(mappings.map((mapping) => mapping.facultyId.toString())))
+    // Filter faculty mappings strictly by the exact exam, section, and examType
+    const mappings = await FacultyMappingRepository.findByExamContext(
+      exam.course,
+      exam.subject,
+      exam.semester,
+      exam.section,
+      exam.examType
+    );
+
+    const scopedMappings = (mappings || []).filter((mapping) => {
+      if (!mapping || !mapping.facultyId) return false;
+      if (mapping.course !== undefined && String(mapping.course) !== String(exam.course)) return false;
+      if (mapping.subject !== undefined && String(mapping.subject) !== String(exam.subject)) return false;
+      if (mapping.semester !== undefined && String(mapping.semester) !== String(exam.semester)) return false;
+      if (mapping.section !== undefined && String(mapping.section) !== String(exam.section)) return false;
+      if (mapping.examType !== undefined && String(mapping.examType) !== String(exam.examType)) return false;
+      return true;
+    });
+
+    if (scopedMappings.length === 0) {
+      return;
+    }
+
+    // Deduplicate and sort faculty IDs for this specific exam and section
+    const cohortFacultyIds = Array.from(new Set(scopedMappings.map((mapping) => mapping.facultyId.toString())))
       .filter(Boolean)
       .sort();
 
@@ -304,7 +330,10 @@ class ImportService {
 
   async ensureEvaluationsForExam(exam) {
     const answerSheets = await AnswerSheetRepository.findAll({ examId: exam._id });
-    const allocations = await QuestionAllocationRepository.findByExam(exam._id);
+    const rawAllocations = await QuestionAllocationRepository.findByExam(exam._id);
+    const allocations = (rawAllocations || []).filter(
+      (a) => a.examId === undefined || String(a.examId) === String(exam._id)
+    );
     const totalQuestions = exam.questionWeightage?.length || 10;
 
     for (const sheet of answerSheets) {

@@ -8,6 +8,11 @@ const AuditLogRepository = require('../repositories/AuditLogRepository');
 const bcrypt = require('bcryptjs');
 const User = require('../models/entities/userModel');
 const FacultyRepository = require('../repositories/FacultyRepository');
+const AppError = require('../exceptions/AppError');
+
+function escapeRegex(str) {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 class AdminFacade {
   async login(email, password) {
@@ -152,14 +157,29 @@ class AdminFacade {
   }
 
   async createTeacher({ email, name, password }) {
-    const existing = await User.findOne({ email });
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanName = String(name || '').trim();
+    if (!cleanEmail || !cleanName) {
+      throw new AppError('Name and email are required', 400);
+    }
+
+    const existing = await User.findOne({ email: new RegExp(`^${escapeRegex(cleanEmail)}$`, 'i') });
     if (existing) {
-      throw new Error('Email already exists');
+      throw new AppError('Email already exists', 400);
     }
 
     const hashed = await bcrypt.hash(password || 'faculty123', 10);
-    const user = await User.create({ role: 'FACULTY', email, password: hashed, name });
-    await FacultyRepository.create({ userId: user._id, name, email });
+    const user = await User.create({ role: 'FACULTY', email: cleanEmail, password: hashed, name: cleanName });
+
+    const existingFaculty = await FacultyRepository.findByEmail(cleanEmail);
+    if (existingFaculty) {
+      existingFaculty.userId = user._id;
+      existingFaculty.name = cleanName;
+      existingFaculty.email = cleanEmail;
+      await existingFaculty.save();
+    } else {
+      await FacultyRepository.create({ userId: user._id, name: cleanName, email: cleanEmail });
+    }
     return { id: user._id, email: user.email, name: user.name };
   }
 
@@ -184,14 +204,73 @@ class AdminFacade {
     return { id: user._id, email: user.email, name: user.name };
   }
 
-  async deleteTeacher(id) {
-    const user = await User.findById(id);
-    if (!user) throw new Error('User not found');
-    await User.findByIdAndDelete(id);
-    const faculty = await FacultyRepository.findOne({ userId: id });
-    if (faculty) {
-      await FacultyRepository.delete(faculty._id);
+  async deleteTeacher(id, performedBy = 'ADMIN') {
+    const Exam = require('../models/entities/examModel');
+    const FacultyMapping = require('../models/entities/facultyMappingModel');
+    const QuestionAllocation = require('../models/entities/questionAllocationModel');
+    const CalendarTask = require('../models/entities/calendarTaskModel');
+    const Notification = require('../models/entities/notificationModel');
+
+    let user = await User.findById(id);
+    let faculty = null;
+
+    if (!user) {
+      faculty = await FacultyRepository.findById(id);
+      if (faculty && faculty.userId) {
+        user = await User.findById(faculty.userId);
+      }
     }
+
+    if (!user && !faculty) {
+      throw new AppError('Faculty account not found', 404);
+    }
+    if (user && user.role !== 'FACULTY') {
+      throw new AppError('Target user is not a faculty account', 400);
+    }
+
+    const emailToMatch = user?.email || faculty?.email || '';
+    const facultyMatches = [];
+    if (faculty) facultyMatches.push(faculty);
+    if (user) {
+      const byUserId = await FacultyRepository.findOne({ userId: user._id });
+      if (byUserId) facultyMatches.push(byUserId);
+    }
+    if (emailToMatch) {
+      const byEmail = await FacultyRepository.findByEmail(emailToMatch);
+      if (byEmail) facultyMatches.push(byEmail);
+    }
+
+    const facultyIds = Array.from(new Set(facultyMatches.map((f) => String(f._id))));
+
+    if (user) {
+      await User.findByIdAndDelete(user._id);
+      await CalendarTask.deleteMany({ userId: user._id });
+      await Notification.deleteMany({ userId: user._id });
+    }
+
+    for (const fId of facultyIds) {
+      await FacultyRepository.deleteById(fId);
+    }
+
+    if (facultyIds.length > 0) {
+      await FacultyMapping.deleteMany({ facultyId: { $in: facultyIds } });
+      await QuestionAllocation.deleteMany({ facultyId: { $in: facultyIds } });
+      await Exam.updateMany(
+        { courseInChargeFacultyId: { $in: facultyIds } },
+        { $set: { courseInChargeFacultyId: null } }
+      );
+      await Exam.updateMany(
+        { handedOverFacultyIds: { $in: facultyIds } },
+        { $pull: { handedOverFacultyIds: { $in: facultyIds } } }
+      );
+    }
+
+    await AuditLogRepository.create({
+      action: 'ADMIN_DELETE_TEACHER',
+      performedBy,
+      details: `Deleted faculty account ${emailToMatch || id}`
+    });
+
     return { success: true };
   }
 

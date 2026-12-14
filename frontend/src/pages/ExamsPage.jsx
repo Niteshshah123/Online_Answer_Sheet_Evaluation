@@ -68,7 +68,7 @@ const DownloadIcon = () => (
 export default function ExamsPage() {
   const [exams, setExams] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [viewMode, setViewMode] = useState('card'); // 'card' | 'table'
+  const [viewMode, setViewMode] = useState('table'); // 'card' | 'table'
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
@@ -367,12 +367,6 @@ export default function ExamsPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-
-      {/* Page Header */}
-      <div className="page-header" style={{ marginBottom: 0 }}>
-        <h1>Examination Management &amp; Publishing Portal</h1>
-        <p>Hierarchical oversight of examination cohorts, valuation progress, faculty assignments, and student result publishing.</p>
-      </div>
 
       {message && <div className="alert alert-success">{message}</div>}
       {error && <div className="alert alert-error">{error}</div>}
