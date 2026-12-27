@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const adminFacade = require('../facades/AdminFacade');
+const reviewerService = require('../services/ReviewerService');
 const authMiddleware = require('../middleware/authMiddleware');
 const AppError = require('../exceptions/AppError');
 
@@ -292,6 +293,73 @@ router.delete('/sheets/:sheetId', authMiddleware, async (req, res, next) => {
 router.get('/reports', authMiddleware, async (req, res, next) => {
   try {
     const result = await adminFacade.getReports();
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Reviewer assignment management (Admin)
+router.get('/reviews', authMiddleware, async (req, res, next) => {
+  try {
+    const result = await reviewerService.getAdminReviewAssignments();
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/reviews/:assignmentId/reassign', authMiddleware, async (req, res, next) => {
+  try {
+    const result = await reviewerService.reassignReviewer({
+      adminUser: req.user,
+      assignmentId: req.params.assignmentId,
+      newReviewerFacultyId: req.body.newReviewerFacultyId,
+      reason: req.body.reason
+    });
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/exams/:id/deadlines', authMiddleware, async (req, res, next) => {
+  try {
+    const result = await reviewerService.setExamDeadlines({
+      adminUser: req.user,
+      examId: req.params.id,
+      evaluationDeadline: req.body.evaluationDeadline,
+      reviewDeadline: req.body.reviewDeadline,
+      reason: req.body.reason
+    });
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/reviews/:assignmentId/deadline', authMiddleware, async (req, res, next) => {
+  try {
+    const result = await reviewerService.setReviewAssignmentDeadline({
+      adminUser: req.user,
+      assignmentId: req.params.assignmentId,
+      reviewDeadline: req.body.reviewDeadline,
+      reason: req.body.reason
+    });
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/reviews/sheet/:reviewId/correct', authMiddleware, async (req, res, next) => {
+  try {
+    const result = await reviewerService.correctReviewedMarks({
+      adminUser: req.user,
+      reviewId: req.params.reviewId,
+      corrections: req.body.corrections,
+      reason: req.body.reason
+    });
     res.json({ success: true, data: result });
   } catch (error) {
     next(error);

@@ -3,9 +3,10 @@ import axios from 'axios';
 
 const SCHEMA = [
   { group: 'Student',  cols: ['registrationNumber', 'studentName', 'studentEmail'] },
-  { group: 'Exam',     cols: ['course', 'subject', 'semester', 'section', 'examType', 'questionMarks'] },
+  { group: 'Exam',     cols: ['course', 'subject', 'semester', 'section', 'examType', 'questionMarks', 'academicSession'] },
   { group: 'Files',    cols: ['answerSheetPdfLink', 'questionPaperPdfLink', 'answerKeyPdfLink'] },
   { group: 'Faculty',  cols: ['facultyName', 'facultyEmail'] },
+  { group: 'Reviewer', cols: ['reviewerName', 'reviewerEmail'] },
 ];
 
 const UploadIcon = () => (
@@ -358,9 +359,10 @@ export default function ImportPage() {
     if (!stagedData?.rows) return null;
     const subjects = [...new Set(stagedData.rows.map(r => r.subject).filter(Boolean))];
     const faculty = [...new Set(stagedData.rows.map(r => r.facultyName).filter(Boolean))];
+    const reviewers = [...new Set(stagedData.rows.map(r => r.reviewerName ? `${r.reviewerName} (${r.reviewerEmail})` : r.reviewerEmail).filter(Boolean))];
     const courses = [...new Set(stagedData.rows.map(r => r.course).filter(Boolean))];
     const sheetsWithPdf = stagedData.rows.filter(r => Boolean(r.answerSheetPdfLink)).length;
-    return { subjects, faculty, courses, sheetsWithPdf };
+    return { subjects, faculty, reviewers, courses, sheetsWithPdf };
   }, [stagedData]);
 
   const attachedPdfCount = useMemo(() => {
@@ -570,6 +572,15 @@ export default function ImportPage() {
                           {stagedSummary.faculty.join(', ') || 'N/A'}
                         </div>
                       </div>
+
+                      {stagedSummary.reviewers?.length > 0 && (
+                        <div style={{ padding: '12px 14px', borderRadius: 'var(--radius)', background: 'rgba(139, 92, 246, 0.08)', border: '1px solid rgba(139, 92, 246, 0.25)' }}>
+                          <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#6d28d9', textTransform: 'uppercase' }}>Assigned Reviewers (20% Sample)</div>
+                          <div style={{ fontSize: '0.9rem', fontWeight: 600, color: '#5b21b6', marginTop: '4px' }}>
+                            {stagedSummary.reviewers.join(', ')}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
 

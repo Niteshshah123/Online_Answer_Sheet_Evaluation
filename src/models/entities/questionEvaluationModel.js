@@ -4,6 +4,8 @@ const questionEvaluationSchema = new mongoose.Schema({
   sheetId: { type: mongoose.Schema.Types.ObjectId, ref: 'AnswerSheet', required: true },
   questionNumber: { type: Number, required: true },
   marksObtained: { type: Number, default: null },
+  reviewerMarksObtained: { type: Number, default: null },
+  finalMarksObtained: { type: Number, default: null },
   review: { type: String, default: null },
   status: { type: String, default: 'PENDING', enum: ['PENDING', 'DRAFT', 'COMPLETED', 'SUBMITTED', 'LOCKED', 'UNLOCK_REQUESTED', 'UNLOCKED'] },
   facultyId: { type: mongoose.Schema.Types.ObjectId, ref: 'Faculty', required: true },

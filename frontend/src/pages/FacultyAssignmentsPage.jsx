@@ -90,11 +90,23 @@ export default function FacultyAssignmentsPage() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Main Page Tab: 'assignments' | 'doubts'
+  // Main Page Tab: 'assignments' | 'reviewer' | 'returned' | 'doubts'
   const [activeMainTab, setActiveMainTab] = useState(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('tab') === 'doubts' ? 'doubts' : 'assignments';
+    const t = params.get('tab');
+    if (t === 'doubts') return 'doubts';
+    if (t === 'reviewer') return 'reviewer';
+    if (t === 'returned') return 'returned';
+    return 'assignments';
   });
+
+  // Reviewer Assignments State & Submit-to-Reviewer Modal State & Returned Papers State
+  const [reviewAssignments, setReviewAssignments] = useState([]);
+  const [returnedReviews, setReturnedReviews] = useState([]);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [returnedLoading, setReturnedLoading] = useState(false);
+  const [reviewConfirmCohort, setReviewConfirmCohort] = useState(null);
+  const [submittingToReviewer, setSubmittingToReviewer] = useState(false);
 
   // Doubt Reply Modal State
   const [selectedDoubt, setSelectedDoubt] = useState(null);
@@ -146,9 +158,41 @@ export default function FacultyAssignmentsPage() {
     }
   };
 
+  const loadReviewAssignments = async () => {
+    try {
+      setReviewsLoading(true);
+      const token = localStorage.getItem('facultyToken');
+      const response = await axios.get('/api/faculty/reviews', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setReviewAssignments(response.data.data || []);
+    } catch (error) {
+      console.error('Failed to load review assignments:', error);
+    } finally {
+      setReviewsLoading(false);
+    }
+  };
+
+  const loadReturnedReviews = async () => {
+    try {
+      setReturnedLoading(true);
+      const token = localStorage.getItem('facultyToken');
+      const response = await axios.get('/api/faculty/returned-reviews', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setReturnedReviews(response.data.data || []);
+    } catch (error) {
+      console.error('Failed to load returned reviews:', error);
+    } finally {
+      setReturnedLoading(false);
+    }
+  };
+
   useEffect(() => {
     load();
     loadDoubts();
+    loadReviewAssignments();
+    loadReturnedReviews();
     (async () => {
       try {
         const proof = await readSebClientProof();
@@ -280,6 +324,36 @@ export default function FacultyAssignmentsPage() {
     }
   };
 
+  const handleConfirmSubmitToReviewer = async () => {
+    if (!reviewConfirmCohort || submittingToReviewer) return;
+    try {
+      setSubmittingToReviewer(true);
+      setActionMessage('');
+      setErrorMessage('');
+      const res = await axios.post(
+        `/api/faculty/exams/${reviewConfirmCohort.examId}/submit-to-reviewer`,
+        {},
+        { headers: { Authorization: `Bearer ${localStorage.getItem('facultyToken')}` } }
+      );
+      const d = res.data?.data || {};
+      const revName = d.reviewer?.name || reviewConfirmCohort.reviewerInfo?.reviewerName || 'Assigned Reviewer';
+      const count = d.selectedCount ?? Math.ceil((reviewConfirmCohort.totalCount * 20) / 100);
+      setActionMessage(
+        d.alreadySubmitted
+          ? `Already submitted to reviewer ${revName} (${count} selected paper(s), 20%).`
+          : `Submitted ${reviewConfirmCohort.subject} (Sec ${reviewConfirmCohort.section}) to reviewer ${revName}. Randomly selected ${count} of ${d.eligibleCount ?? reviewConfirmCohort.totalCount} paper(s) (20%).`
+      );
+      setReviewConfirmCohort(null);
+      await load();
+      await loadReviewAssignments();
+      await loadReturnedReviews();
+    } catch (err) {
+      setErrorMessage(err.response?.data?.message || 'Failed to submit evaluation to reviewer.');
+    } finally {
+      setSubmittingToReviewer(false);
+    }
+  };
+
   const handleExportAUMS = async (examId, examName) => {
     try {
       const res = await axios.get(`/api/faculty/exams/${examId}/export-aums`, {
@@ -368,6 +442,10 @@ export default function FacultyAssignmentsPage() {
           isPublished: item.isPublished,
           allCoEvaluatorsHandedOver: item.allCoEvaluatorsHandedOver,
           isHandedOver: item.isHandedOver,
+          evaluationDeadline: item.evaluationDeadline || null,
+          reviewDeadline: item.reviewDeadline || null,
+          reviewerInfo: item.reviewerInfo || null,
+          reviewAssignment: item.reviewAssignment || null,
           sheets: []
         });
       }
@@ -544,7 +622,7 @@ export default function FacultyAssignmentsPage() {
               marginBottom: '-2px'
             }}
           >
-            <span>📋 Valuation Assignments</span>
+            <span>My Evaluations</span>
             <span style={{
               padding: '2px 7px',
               borderRadius: '10px',
@@ -554,6 +632,70 @@ export default function FacultyAssignmentsPage() {
               color: activeMainTab === 'assignments' ? 'var(--amrita-maroon)' : 'var(--text-secondary)'
             }}>
               {items.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveMainTab('reviewer')}
+            style={{
+              padding: '10px 18px',
+              fontSize: '0.88rem',
+              fontWeight: activeMainTab === 'reviewer' ? 800 : 600,
+              color: activeMainTab === 'reviewer' ? '#6d28d9' : 'var(--text-secondary)',
+              background: 'transparent',
+              border: 'none',
+              borderBottom: `3px solid ${activeMainTab === 'reviewer' ? '#6d28d9' : 'transparent'}`,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              transition: 'all 0.15s ease',
+              marginBottom: '-2px'
+            }}
+          >
+            <span>Reviewer Assignments</span>
+            <span style={{
+              padding: '2px 7px',
+              borderRadius: '10px',
+              fontSize: '0.72rem',
+              fontWeight: 700,
+              background: activeMainTab === 'reviewer' ? 'rgba(139, 92, 246, 0.14)' : 'var(--bg-subtle)',
+              color: activeMainTab === 'reviewer' ? '#6d28d9' : 'var(--text-secondary)'
+            }}>
+              {reviewAssignments.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveMainTab('returned')}
+            style={{
+              padding: '10px 18px',
+              fontSize: '0.88rem',
+              fontWeight: activeMainTab === 'returned' ? 800 : 600,
+              color: activeMainTab === 'returned' ? 'var(--success)' : 'var(--text-secondary)',
+              background: 'transparent',
+              border: 'none',
+              borderBottom: `3px solid ${activeMainTab === 'returned' ? 'var(--success)' : 'transparent'}`,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              transition: 'all 0.15s ease',
+              marginBottom: '-2px'
+            }}
+          >
+            <span>Reviewed Papers Returned</span>
+            <span style={{
+              padding: '2px 7px',
+              borderRadius: '10px',
+              fontSize: '0.72rem',
+              fontWeight: 700,
+              background: activeMainTab === 'returned' ? 'var(--success-bg)' : 'var(--bg-subtle)',
+              color: activeMainTab === 'returned' ? 'var(--success)' : 'var(--text-secondary)'
+            }}>
+              {returnedReviews.length}
             </span>
           </button>
 
@@ -576,7 +718,7 @@ export default function FacultyAssignmentsPage() {
               marginBottom: '-2px'
             }}
           >
-            <span>✋ Student Doubts & Grievances</span>
+            <span>Student Doubts & Grievances</span>
             <span style={{
               padding: '2px 7px',
               borderRadius: '10px',
@@ -586,13 +728,186 @@ export default function FacultyAssignmentsPage() {
               color: pendingDoubtsCount > 0 ? 'var(--warning)' : 'var(--text-secondary)',
               border: pendingDoubtsCount > 0 ? '1px solid var(--warning-border)' : 'none'
             }}>
-              {pendingDoubtsCount > 0 ? `✋ ${pendingDoubtsCount} Pending` : doubts.length}
+              {pendingDoubtsCount > 0 ? `${pendingDoubtsCount} Pending` : doubts.length}
             </span>
           </button>
         </div>
       </div>
 
-      {activeMainTab === 'doubts' ? (
+      {activeMainTab === 'reviewer' ? (
+        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div className="card-header">
+            <div>
+              <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 700 }}>
+                Reviewer Assignments (Fixed 20% Sample)
+              </h3>
+              <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                Independently re-evaluate only the randomly selected 20% sample assigned to you. Completed reviews automatically return to the original faculty handler.
+              </p>
+            </div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={loadReviewAssignments} disabled={reviewsLoading}>
+              {reviewsLoading ? 'Refreshing...' : 'Refresh'}
+            </button>
+          </div>
+          {reviewsLoading ? (
+            <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              Loading review assignments...
+            </div>
+          ) : reviewAssignments.length === 0 ? (
+            <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              No reviewer assignments assigned to you yet.
+            </div>
+          ) : (
+            <div className="table-wrap" style={{ margin: 0 }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Subject</th>
+                    <th>Course</th>
+                    <th>Sem / Sec</th>
+                    <th>Original Faculty Handler</th>
+                    <th>Selected Students</th>
+                    <th>Completed</th>
+                    <th>Pending</th>
+                    <th>Review Deadline</th>
+                    <th>Status</th>
+                    <th style={{ textAlign: 'right' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reviewAssignments.map((ra) => {
+                    const dl = ra.reviewDeadline ? new Date(ra.reviewDeadline) : null;
+                    const dlText = dl && !Number.isNaN(dl.getTime())
+                      ? dl.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                      : 'Not set';
+                    return (
+                      <tr key={ra.assignmentId}>
+                        <td style={{ fontWeight: 700 }}>{ra.subject}</td>
+                        <td>{ra.course}</td>
+                        <td>
+                          Sem {ra.semester} · Sec {ra.section}
+                          <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{ra.examType}</div>
+                        </td>
+                        <td>
+                          <strong>{ra.originalFacultyName}</strong>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{ra.originalFacultyEmail}</div>
+                        </td>
+                        <td style={{ fontWeight: 700 }}>
+                          {ra.totalSelectedPapers}{' '}
+                          <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                            / {ra.eligibleStudentCount} (20%)
+                          </span>
+                        </td>
+                        <td style={{ color: 'var(--success)', fontWeight: 700 }}>{ra.completedReviews}</td>
+                        <td style={{ color: ra.pendingReviews > 0 ? 'var(--warning)' : 'var(--text-muted)', fontWeight: 700 }}>
+                          {ra.pendingReviews}
+                        </td>
+                        <td style={{ fontSize: '0.75rem' }}>
+                          {ra.isOverdue ? (
+                            <span className="badge badge-red">Overdue · {dlText}</span>
+                          ) : (
+                            <span style={{ color: dl ? 'var(--text-primary)' : 'var(--text-muted)', fontWeight: dl ? 600 : 400 }}>{dlText}</span>
+                          )}
+                        </td>
+                        <td>
+                          <span
+                            className={`badge ${
+                              ra.status === 'Completed'
+                                ? 'badge-green'
+                                : ra.status === 'In Progress'
+                                  ? 'badge-amber'
+                                  : 'badge-gray'
+                            }`}
+                          >
+                            {ra.status}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${ra.status === 'Completed' ? 'btn-secondary' : 'btn-primary'}`}
+                            onClick={() => navigate(`/faculty/review/${ra.assignmentId}`)}
+                          >
+                            {ra.status === 'Completed' ? 'View Reviews' : ra.status === 'In Progress' ? 'Continue Review' : 'Open Review'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : activeMainTab === 'returned' ? (
+        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div className="card-header">
+            <div>
+              <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 700 }}>
+                Reviewed Papers Returned to You
+              </h3>
+              <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                Papers sampled and returned specifically for your original sections. Final marks follow MAX((Original + Reviewer) / 2, Reviewer).
+              </p>
+            </div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={loadReturnedReviews} disabled={returnedLoading}>
+              {returnedLoading ? 'Refreshing...' : 'Refresh'}
+            </button>
+          </div>
+          {returnedLoading ? (
+            <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              Loading returned papers...
+            </div>
+          ) : returnedReviews.length === 0 ? (
+            <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              No reviewed papers have been returned yet.
+            </div>
+          ) : (
+            <div className="table-wrap" style={{ margin: 0 }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Student Name</th>
+                    <th>Registration No.</th>
+                    <th>Subject</th>
+                    <th>Section</th>
+                    <th>Reviewer</th>
+                    <th>Original Marks</th>
+                    <th>Reviewer Marks</th>
+                    <th>Final Marks</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {returnedReviews.map((rr) => (
+                    <tr key={rr.reviewId}>
+                      <td style={{ fontWeight: 700 }}>{rr.studentName}</td>
+                      <td style={{ fontFamily: 'monospace', fontWeight: 600 }}>{rr.registrationNumber}</td>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{rr.course} · {rr.subject}</div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Sem {rr.semester} · {rr.examType}</div>
+                      </td>
+                      <td><span className="badge badge-gray">Sec {rr.section}</span></td>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{rr.reviewerName}</div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{rr.reviewerEmail}</div>
+                      </td>
+                      <td style={{ fontWeight: 700 }}>{rr.originalTotalMarks ?? '—'}</td>
+                      <td style={{ fontWeight: 700, color: 'var(--amrita-maroon)' }}>{rr.reviewerTotalMarks ?? '—'}</td>
+                      <td style={{ fontWeight: 800, color: 'var(--success)' }}>{rr.finalTotalMarks ?? '—'}</td>
+                      <td>
+                        <span className="badge badge-green">
+                          {rr.finalSubmittedToAdmin ? 'Submitted to Admin' : rr.status === 'FINALIZED' ? 'Returned & Finalized' : 'Returned'}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : activeMainTab === 'doubts' ? (
         /* ────────────────────────────────────────────────────────
             VIEW: STUDENT DOUBTS & GRIEVANCES MANAGEMENT
            ──────────────────────────────────────────────────────── */
@@ -661,7 +976,7 @@ export default function FacultyAssignmentsPage() {
                 title="Refresh doubts"
                 style={{ fontSize: '0.78rem' }}
               >
-                🔄 Refresh
+                Refresh
               </button>
             </div>
           </div>
@@ -672,7 +987,6 @@ export default function FacultyAssignmentsPage() {
             </div>
           ) : filteredDoubts.length === 0 ? (
             <div className="card" style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-              <div style={{ fontSize: '2rem', marginBottom: '8px' }}>🎉</div>
               <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>No Doubts Found</div>
               <p style={{ fontSize: '0.8rem', maxWidth: '400px', margin: '6px auto 0 auto' }}>
                 {doubtFilterStatus !== 'ALL'
@@ -741,7 +1055,7 @@ export default function FacultyAssignmentsPage() {
                             color: '#92400e',
                             border: '1px solid #fde68a'
                           }}>
-                            ✋ Raised {d.queryCount || d.iteration} times
+                            Raised {d.queryCount || d.iteration} times
                           </span>
                         )}
                         <span style={{
@@ -782,7 +1096,7 @@ export default function FacultyAssignmentsPage() {
                     {d.teacherReply && (
                       <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '10px 14px', borderRadius: '8px', fontSize: '0.8rem', color: '#166534' }}>
                         <div style={{ fontWeight: 800, fontSize: '0.7rem', textTransform: 'uppercase', marginBottom: '3px' }}>
-                          ✓ Your Reply:
+                          Your Reply:
                         </div>
                         <div>{d.teacherReply}</div>
                       </div>
@@ -797,7 +1111,7 @@ export default function FacultyAssignmentsPage() {
                           style={{ fontSize: '0.75rem' }}
                           onClick={() => navigate(`/faculty/evaluate/${d.sheetId}`)}
                         >
-                          🔍 Open Paper
+                          Open Paper
                         </button>
                       )}
                       <button
@@ -806,7 +1120,6 @@ export default function FacultyAssignmentsPage() {
                         style={{ fontSize: '0.75rem', background: '#1E3A5F', display: 'flex', alignItems: 'center', gap: '5px' }}
                         onClick={() => openReplyModal(d)}
                       >
-                        <span>💬</span>
                         <span>{d.teacherReply ? 'Edit Response / Marks' : 'Review & Reply'}</span>
                       </button>
                     </div>
@@ -995,7 +1308,6 @@ export default function FacultyAssignmentsPage() {
             </div>
           ) : filteredItems.length === 0 ? (
             <div className="card" style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-              <div style={{ fontSize: '2rem', marginBottom: '8px' }}>🔍</div>
               <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>No Matching Answer Sheets</div>
               <p style={{ fontSize: '0.8rem', maxWidth: '400px', margin: '6px auto 16px auto' }}>
                 No evaluated or pending answer sheets match your active filters or search terms.
@@ -1147,16 +1459,84 @@ export default function FacultyAssignmentsPage() {
                                             <span className="badge badge-gray">{cohort.examType}</span>
                                             {cohort.isCourseInCharge && (
                                               <span className="badge badge-maroon" style={{ fontSize: '0.68rem', fontWeight: 700 }}>
-                                                ★ In-Charge Faculty
+                                                In-Charge Faculty
                                               </span>
                                             )}
                                           </div>
                                           <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>
                                             Scale: {cohort.targetScale || 30} Marks &nbsp;|&nbsp; {cohort.completedCount} of {cohort.sheets.length} Evaluated ({cohort.percent}%)
+                                            {cohort.reviewerInfo && (
+                                              <span>
+                                                {' '}&nbsp;|&nbsp; Reviewer: <strong>{cohort.reviewerInfo.reviewerName}</strong> ({cohort.reviewerInfo.reviewerEmail})
+                                              </span>
+                                            )}
+                                            {cohort.evaluationDeadline && (
+                                              <span>
+                                                {' '}&nbsp;|&nbsp; Eval Deadline:{' '}
+                                                <strong style={{ color: new Date() > new Date(cohort.evaluationDeadline) ? 'var(--error)' : 'var(--text-primary)' }}>
+                                                  {new Date(cohort.evaluationDeadline).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                                                  {new Date() > new Date(cohort.evaluationDeadline) && !cohort.reviewAssignment?.isActivated ? ' (OVERDUE)' : ''}
+                                                </strong>
+                                              </span>
+                                            )}
                                           </div>
+                                          {cohort.reviewAssignment && cohort.reviewAssignment.isActivated && (
+                                            <div style={{
+                                              marginTop: '6px',
+                                              padding: '6px 10px',
+                                              borderRadius: '6px',
+                                              background: 'rgba(139, 92, 246, 0.08)',
+                                              border: '1px solid rgba(139, 92, 246, 0.25)',
+                                              fontSize: '0.72rem',
+                                              color: '#4c1d95',
+                                              display: 'inline-flex',
+                                              flexWrap: 'wrap',
+                                              gap: '10px',
+                                              alignItems: 'center'
+                                            }}>
+                                              <span>
+                                                Submitted to <strong>{cohort.reviewAssignment.reviewerName}</strong>
+                                              </span>
+                                              <span>
+                                                Selected: <strong>{cohort.reviewAssignment.selectedStudentCount}</strong> / {cohort.reviewAssignment.eligibleStudentCount} (20%)
+                                              </span>
+                                              <span>
+                                                Progress: <strong>{cohort.reviewAssignment.completedReviews} / {cohort.reviewAssignment.selectedStudentCount}</strong>
+                                              </span>
+                                              <span className="badge badge-blue" style={{ fontSize: '0.66rem' }}>
+                                                {cohort.reviewAssignment.status}
+                                              </span>
+                                            </div>
+                                          )}
                                         </div>
 
                                         {/* Action Buttons for Valuation & In-Charge */}
+                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px' }}>
+                                          {/* Submit to Reviewer Action when reviewer is configured and not yet activated */}
+                                          {cohort.reviewerInfo && !cohort.reviewAssignment?.isActivated && (
+                                            <button
+                                              type="button"
+                                              className="btn btn-primary btn-sm"
+                                              style={{
+                                                fontSize: '0.74rem',
+                                                padding: '4px 10px',
+                                                background: '#5b21b6',
+                                                borderColor: '#5b21b6',
+                                                opacity: cohort.percent < 100 ? 0.5 : 1,
+                                                cursor: cohort.percent < 100 ? 'not-allowed' : 'pointer'
+                                              }}
+                                              disabled={cohort.percent < 100}
+                                              onClick={() => setReviewConfirmCohort(cohort)}
+                                              title={
+                                                cohort.percent < 100
+                                                  ? `Complete all ${cohort.sheets.length} student evaluations before submitting to reviewer`
+                                                  : `Submit evaluations to reviewer ${cohort.reviewerInfo.reviewerName}`
+                                              }
+                                            >
+                                              Submit to Reviewer
+                                            </button>
+                                          )}
+
                                         {cohort.isCourseInCharge ? (
                                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                             {/* 1. Export AUMS: only enabled after Final Submit */}
@@ -1179,9 +1559,11 @@ export default function FacultyAssignmentsPage() {
                                               <DownloadIcon /> Export AUMS
                                             </button>
 
-                                            {/* 2. Publish Results: enabled only when percent === 100 AND allCoEvaluatorsHandedOver */}
+                                            {/* 2. Publish Results: enabled only when percent === 100 AND allCoEvaluatorsHandedOver AND reviewer finalized (if configured) */}
                                             {(() => {
-                                              const canPublish = cohort.percent === 100 && cohort.allCoEvaluatorsHandedOver;
+                                              const needsReviewerFinal = Boolean(cohort.reviewerInfo || cohort.reviewAssignment);
+                                              const reviewerFinalized = !needsReviewerFinal || ['FINALIZED', 'SUBMITTED_TO_ADMIN', 'PUBLISHED'].includes(cohort.reviewAssignment?.status);
+                                              const canPublish = cohort.percent === 100 && cohort.allCoEvaluatorsHandedOver && reviewerFinalized;
                                               const publishDisabled = !cohort.isPublished && !canPublish;
                                               let publishTitle = 'Allow students to view evaluated marks and raise queries';
                                               if (cohort.isPublished) {
@@ -1190,6 +1572,8 @@ export default function FacultyAssignmentsPage() {
                                                 publishTitle = `Cannot publish: ${cohort.sheets.length - cohort.completedCount} paper(s) remain un-evaluated`;
                                               } else if (!cohort.allCoEvaluatorsHandedOver) {
                                                 publishTitle = 'Cannot publish: Awaiting co-faculty evaluation handover';
+                                              } else if (!reviewerFinalized) {
+                                                publishTitle = 'Cannot publish: Reviewer evaluation must be submitted and finalized first';
                                               }
 
                                               return (
@@ -1208,31 +1592,36 @@ export default function FacultyAssignmentsPage() {
                                                   onClick={() => handleTogglePublish(cohort.examId)}
                                                   title={publishTitle}
                                                 >
-                                                  {cohort.isPublished ? '✓ Published to Students' : '👁 Publish Results'}
+                                                  {cohort.isPublished ? 'Published to Students' : 'Publish Results'}
                                                 </button>
                                               );
                                             })()}
 
-                                            {/* 3. Final Submit: enabled only after Published */}
-                                            {!cohort.finalSubmittedToAdmin ? (
-                                              <button
-                                                type="button"
-                                                className="btn btn-primary btn-sm"
-                                                style={{
-                                                  fontSize: '0.74rem',
-                                                  padding: '4px 8px',
-                                                  opacity: !cohort.isPublished ? 0.45 : 1,
-                                                  cursor: !cohort.isPublished ? 'not-allowed' : 'pointer'
-                                                }}
-                                                disabled={!cohort.isPublished}
-                                                onClick={() => handleFinalSubmit(cohort.examId)}
-                                                title={cohort.isPublished ? "Lock and submit final marks to Admin" : "Final submit requires results to be published for student review first"}
-                                              >
-                                                🔒 Final Submit
-                                              </button>
-                                            ) : (
+                                            {/* 3. Submit to Admin: enabled once all evaluations & reviewer checks are finalized */}
+                                            {!cohort.finalSubmittedToAdmin ? (() => {
+                                              const needsRev = Boolean(cohort.reviewerInfo || cohort.reviewAssignment);
+                                              const revDone = !needsRev || ['FINALIZED', 'SUBMITTED_TO_ADMIN', 'PUBLISHED'].includes(cohort.reviewAssignment?.status);
+                                              const canSubAdmin = cohort.percent === 100 && cohort.allCoEvaluatorsHandedOver && revDone;
+                                              return (
+                                                <button
+                                                  type="button"
+                                                  className="btn btn-primary btn-sm"
+                                                  style={{
+                                                    fontSize: '0.74rem',
+                                                    padding: '4px 8px',
+                                                    opacity: !canSubAdmin ? 0.45 : 1,
+                                                    cursor: !canSubAdmin ? 'not-allowed' : 'pointer'
+                                                  }}
+                                                  disabled={!canSubAdmin}
+                                                  onClick={() => handleFinalSubmit(cohort.examId)}
+                                                  title={canSubAdmin ? 'Submit completed and reviewed marks to Admin for verification and publishing' : 'Complete evaluations and reviewer return before submitting to Admin'}
+                                                >
+                                                  Submit to Admin
+                                                </button>
+                                              );
+                                            })() : (
                                               <span className="badge badge-amber" style={{ fontSize: '0.72rem' }}>
-                                                🔒 Locked & Submitted
+                                                Submitted to Admin
                                               </span>
                                             )}
                                           </div>
@@ -1241,7 +1630,7 @@ export default function FacultyAssignmentsPage() {
                                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                             {cohort.isHandedOver ? (
                                               <span className="badge badge-success" style={{ fontSize: '0.72rem', padding: '4px 8px' }}>
-                                                ✓ Handed Over to In-Charge
+                                                Handed Over to In-Charge
                                               </span>
                                             ) : (
                                               <button
@@ -1257,11 +1646,12 @@ export default function FacultyAssignmentsPage() {
                                                 onClick={() => handleHandover(cohort.examId)}
                                                 title={cohort.percent < 100 ? `Complete 100% of your assigned papers (${cohort.completedCount}/${cohort.sheets.length}) to submit to In-Charge` : "Submit completed evaluations to Course Handling Faculty"}
                                               >
-                                                🤝 Submit to Course In-Charge
+                                                Submit to Course In-Charge
                                               </button>
                                             )}
                                           </div>
                                         )}
+                                        </div>
                                       </div>
 
                                       {/* Answer Sheets Table */}
@@ -1478,7 +1868,7 @@ export default function FacultyAssignmentsPage() {
                   </label>
                   {selectedDoubt.finalSubmittedToAdmin ? (
                     <div style={{ padding: '8px 12px', background: 'var(--warning-bg)', border: '1px solid var(--warning-border)', borderRadius: '6px', fontSize: '0.75rem', color: 'var(--warning)', fontWeight: 600 }}>
-                      🔒 Marks are permanently locked (Exam submitted to Admin). You may still post an explanatory reply.
+                      Marks are permanently locked (Exam submitted to Admin). You may still post an explanatory reply.
                     </div>
                   ) : (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1568,6 +1958,113 @@ export default function FacultyAssignmentsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Submit to Reviewer Confirmation Modal */}
+      {reviewConfirmCohort && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 10050,
+            padding: '16px'
+          }}
+        >
+          <div
+            className="card"
+            style={{
+              width: '100%',
+              maxWidth: '480px',
+              padding: '22px',
+              boxShadow: '0 20px 50px rgba(0,0,0,0.25)'
+            }}
+          >
+            <h3 style={{ margin: '0 0 6px', fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+              Submit to Reviewer
+            </h3>
+            <p style={{ margin: '0 0 16px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              This locks your original marks for Section {reviewConfirmCohort.section} and randomly selects a permanent 20% sample for independent review.
+            </p>
+
+            <div
+              style={{
+                background: 'var(--bg-subtle)',
+                border: '1px solid var(--border)',
+                borderRadius: '8px',
+                padding: '14px',
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '10px',
+                fontSize: '0.8rem',
+                marginBottom: '18px'
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>Subject</div>
+                <div style={{ fontWeight: 700 }}>{reviewConfirmCohort.subject}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>Semester / Section</div>
+                <div style={{ fontWeight: 700 }}>Sem {reviewConfirmCohort.semester} · Sec {reviewConfirmCohort.section}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>Original Faculty</div>
+                <div style={{ fontWeight: 700 }}>{reviewConfirmCohort.courseInChargeName || 'Assigned Faculty'}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>Completed Evaluations</div>
+                <div style={{ fontWeight: 700 }}>{reviewConfirmCohort.completedCount} / {reviewConfirmCohort.totalCount}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>Review Percentage</div>
+                <div style={{ fontWeight: 800, color: '#6d28d9' }}>20% (Fixed)</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>Expected Selected Papers</div>
+                <div style={{ fontWeight: 800, color: '#6d28d9' }}>
+                  {Math.ceil((reviewConfirmCohort.totalCount * 20) / 100)} paper(s)
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>Assigned Reviewer</div>
+                <div style={{ fontWeight: 700 }}>{reviewConfirmCohort.reviewerInfo?.reviewerName}</div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{reviewConfirmCohort.reviewerInfo?.reviewerEmail}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>Review Deadline</div>
+                <div style={{ fontWeight: 700 }}>
+                  {(reviewConfirmCohort.reviewAssignment?.reviewDeadline || reviewConfirmCohort.reviewDeadline)
+                    ? new Date(reviewConfirmCohort.reviewAssignment?.reviewDeadline || reviewConfirmCohort.reviewDeadline).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                    : 'Not configured'}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setReviewConfirmCohort(null)}
+                disabled={submittingToReviewer}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                style={{ background: '#5b21b6', borderColor: '#5b21b6' }}
+                onClick={handleConfirmSubmitToReviewer}
+                disabled={submittingToReviewer}
+              >
+                {submittingToReviewer ? 'Submitting...' : 'Confirm & Submit to Reviewer'}
+              </button>
+            </div>
           </div>
         </div>
       )}

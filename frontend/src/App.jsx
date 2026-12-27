@@ -15,6 +15,7 @@ import ReportsPage from './pages/ReportsPage';
 import SebMonitoringPage from './pages/SebMonitoringPage';
 import FacultyAssignmentsPage from './pages/FacultyAssignmentsPage';
 import FacultyEvaluationPage from './pages/FacultyEvaluationPage';
+import ReviewerAssignmentPage from './pages/ReviewerAssignmentPage';
 import TeachersPage from './pages/TeachersPage';
 import StudentLoginPage from './pages/StudentLoginPage';
 import StudentDashboardPage from './pages/StudentDashboardPage';
@@ -81,6 +82,8 @@ function App() {
         <Route path="dashboard" element={<FacultyDashboardPage />} />
         <Route path="assignments" element={<FacultyAssignmentsPage />} />
         <Route path="evaluate/:sheetId" element={<FacultyEvaluationPage />} />
+        <Route path="review/sheet/:reviewId" element={<FacultyEvaluationPage mode="review" />} />
+        <Route path="review/:assignmentId" element={<ReviewerAssignmentPage />} />
       </Route>
 
       {/* Student Portal */}

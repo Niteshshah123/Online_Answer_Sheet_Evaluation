@@ -27,3 +27,8 @@ pnpm-debug.log*
 # Uploaded/generated content
 public/uploads/pdfs
 
+# QA / Test reports
+QA_PREVIEW.md
+RESULT.md
+TEST_PROGRESS.md
+

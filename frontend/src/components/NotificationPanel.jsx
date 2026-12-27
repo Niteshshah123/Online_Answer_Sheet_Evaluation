@@ -157,15 +157,19 @@ export default function NotificationPanel({ tokenKey = 'token', onClose, onNavig
   const getIconConfig = (type) => {
     switch (type) {
       case 'DOUBT_RAISED':
-        return { icon: '✋', bg: 'var(--warning-bg)', color: 'var(--warning)' };
+        return { icon: 'Q', bg: 'var(--warning-bg)', color: 'var(--warning)' };
       case 'DOUBT_REPLIED':
-        return { icon: '💬', bg: 'var(--success-bg)', color: 'var(--success)' };
+        return { icon: 'R', bg: 'var(--success-bg)', color: 'var(--success)' };
       case 'RESULT_PUBLISHED':
-        return { icon: '📊', bg: 'rgba(56, 189, 248, 0.15)', color: 'var(--text-accent, #38bdf8)' };
+        return { icon: 'P', bg: 'rgba(56, 189, 248, 0.15)', color: 'var(--text-accent, #38bdf8)' };
       case 'DEADLINE_REMINDER':
-        return { icon: '⏰', bg: 'var(--warning-bg)', color: 'var(--warning)' };
+        return { icon: 'D', bg: 'var(--warning-bg)', color: 'var(--warning)' };
+      case 'REVIEW_ASSIGNED':
+        return { icon: 'RV', bg: 'rgba(139, 92, 246, 0.14)', color: '#6d28d9' };
+      case 'REVIEW_COMPLETED':
+        return { icon: 'OK', bg: 'var(--success-bg)', color: 'var(--success)' };
       default:
-        return { icon: '🔔', bg: 'var(--bg-subtle)', color: 'var(--text-secondary)' };
+        return { icon: 'N', bg: 'var(--bg-subtle)', color: 'var(--text-secondary)' };
     }
   };
 
@@ -231,7 +235,7 @@ export default function NotificationPanel({ tokenKey = 'token', onClose, onNavig
                 color: 'var(--text-muted)'
               }}
             >
-              🔄
+              Refresh
             </button>
             {onClose && (
               <button
@@ -341,7 +345,6 @@ export default function NotificationPanel({ tokenKey = 'token', onClose, onNavig
           </div>
         ) : filteredNotifs.length === 0 ? (
           <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-            <div style={{ fontSize: '2rem', marginBottom: '8px' }}>✨</div>
             <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
               {activeTab === 'UNREAD' ? 'No Unread Notifications' : 'No Notifications Yet'}
             </div>
@@ -481,7 +484,7 @@ export default function NotificationPanel({ tokenKey = 'token', onClose, onNavig
                         }}
                         title="Delete notification"
                       >
-                        🗑
+                        Delete
                       </button>
                     </div>
                   </div>

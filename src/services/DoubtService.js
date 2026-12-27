@@ -138,7 +138,7 @@ class DoubtService {
       if (targetUserId) {
         await NotificationService.createNotification({
           userId: targetUserId,
-          title: `✋ Query on ${qNum ? 'Question ' + qNum : 'Paper'} (${student.name || 'Student'})`,
+          title: `Query on ${qNum ? 'Question ' + qNum : 'Paper'} (${student.name || 'Student'})`,
           message: `${student.name || 'Student'} (${student.registrationNumber || ''}) requested clarification: "${comment.substring(0, 100)}"`,
           type: 'DOUBT_RAISED',
           link: '/faculty/assignments?tab=doubts',
@@ -288,7 +288,7 @@ class DoubtService {
         if (targetUserId) {
           await NotificationService.createNotification({
             userId: targetUserId,
-            title: `🔄 Student Follow-up: Q${doubt.questionNumber || 'Paper'}`,
+            title: `Student Follow-up: Q${doubt.questionNumber || 'Paper'}`,
             message: `Student posted a follow-up query: "${followUpComment.substring(0, 100)}"`,
             type: 'DOUBT_FOLLOWUP',
             link: '/faculty/assignments?tab=doubts',
@@ -480,6 +480,30 @@ class DoubtService {
     }
 
     const isFinalSubmitted = Boolean(exam?.finalSubmittedToAdmin);
+    const ReviewerService = require('./ReviewerService');
+
+    if (doubt.questionNumber && evaluation && updatedMarks !== null && updatedMarks !== undefined) {
+      const isDifferentMark = Number(updatedMarks) !== Number(evaluation.marksObtained);
+      if (isDifferentMark) {
+        if (isFinalSubmitted) {
+          throw new AppError('Marks cannot be modified: Exam marks are permanently submitted to Admin.', 403);
+        }
+        if (['LOCKED', 'SUBMITTED'].includes(evaluation.status)) {
+          throw new AppError('Marks cannot be modified after submission to reviewer. Use Admin authorized mark correction instead.', 403);
+        }
+        if (exam && evaluation.facultyId) {
+          await ReviewerService.assertOriginalMarksEditable(exam._id, evaluation.facultyId);
+        }
+        const val = Number(updatedMarks);
+        if (Number.isNaN(val) || val < 0) {
+          throw new AppError('Updated marks must be a valid non-negative number.', 400);
+        }
+        const maxMark = exam?.questionWeightage?.[Number(doubt.questionNumber) - 1];
+        if (maxMark != null && val > maxMark) {
+          throw new AppError(`Updated marks (${val}) cannot exceed maximum allowed mark (${maxMark}).`, 400);
+        }
+      }
+    }
 
     // Save the teacher reply on the doubt record first
     doubt.teacherReply = String(teacherReply).trim();
@@ -491,13 +515,10 @@ class DoubtService {
     // If doubt is linked to a specific question, update the question evaluation marks & remarks history
     if (doubt.questionNumber) {
       if (evaluation) {
-        // Handle marks adjustment if requested
+        // Handle marks adjustment if requested (already authorized above)
         if (updatedMarks !== null && updatedMarks !== undefined) {
           const isDifferentMark = Number(updatedMarks) !== Number(evaluation.marksObtained);
-          if (isFinalSubmitted && isDifferentMark) {
-            throw new AppError('Marks cannot be modified: Exam marks are permanently submitted to Admin.', 403);
-          }
-          if (!isFinalSubmitted) {
+          if (!isFinalSubmitted && isDifferentMark) {
             evaluation.marksObtained = Number(updatedMarks);
           }
         }
@@ -556,7 +577,7 @@ class DoubtService {
         const markAdjustment = updatedMarks !== null && updatedMarks !== undefined ? ` (Marks updated to ${updatedMarks})` : '';
         await NotificationService.createNotification({
           userId: studentUserId,
-          title: `💬 Teacher Clarification: ${doubt.questionNumber ? 'Question ' + doubt.questionNumber : 'Paper'}`,
+          title: `Teacher Clarification: ${doubt.questionNumber ? 'Question ' + doubt.questionNumber : 'Paper'}`,
           message: `Status: ${doubt.status}. Teacher response: "${teacherReply.substring(0, 100)}"${markAdjustment}`,
           type: 'DOUBT_REPLIED',
           link: `/student/report/${doubt.sheetId}`,

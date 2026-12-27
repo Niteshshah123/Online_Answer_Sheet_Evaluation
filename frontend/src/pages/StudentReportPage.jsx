@@ -141,7 +141,6 @@ export default function StudentReportPage() {
           Back to Dashboard
         </button>
         <div className="card" style={{ maxWidth: '640px', margin: '30px auto', padding: '36px 28px', textAlign: 'center' }}>
-          <div style={{ fontSize: '2.5rem', marginBottom: '12px' }}>🔒</div>
           <h2 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: '10px', color: 'var(--text-primary)' }}>
             Report Currently Unavailable
           </h2>
@@ -189,8 +188,7 @@ export default function StudentReportPage() {
             cursor: 'pointer'
           }}
         >
-          <span style={{ fontSize: '1rem' }}>✋</span>
-          Raise Hand / Clarification
+          Raise Clarification / Doubt
         </button>
       </div>
 
@@ -220,7 +218,7 @@ export default function StudentReportPage() {
         <div className="dash-stat-card" style={{ '--accent-color': doubts.length > 0 ? '#b45309' : '#6b7280' }}>
           <div className="dash-stat-body">
             <div className="dash-stat-value" style={{ fontSize: '1.2rem', paddingTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span>✋ {doubts.length}</span>
+              <span>{doubts.length}</span>
               <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
                 ({doubts.filter(d => d.status === 'RESOLVED').length} resolved)
               </span>
@@ -359,7 +357,7 @@ export default function StudentReportPage() {
                               alignItems: 'center',
                               gap: '3px'
                             }}>
-                              ✋ {doubtStatusCfg(latestDoubt.status).label}
+                              {doubtStatusCfg(latestDoubt.status).label}
                             </span>
                             {/* If doubt is resolved or reviewed, student can re-raise if not satisfied */}
                             {['RESOLVED', 'REJECTED'].includes(latestDoubt.status) && (
@@ -378,7 +376,7 @@ export default function StudentReportPage() {
                                   cursor: 'pointer'
                                 }}
                               >
-                                ✋ Re-raise Hand
+                                Re-raise Query
                               </button>
                             )}
                           </div>
@@ -386,7 +384,7 @@ export default function StudentReportPage() {
                           <button
                             onClick={() => openRaiseModal(item.questionNumber)}
                             className="btn btn-ghost btn-xs"
-                            title="Raise hand for this question"
+                            title="Raise query for this question"
                             style={{
                               padding: '3px 8px',
                               fontSize: '0.72rem',
@@ -398,7 +396,7 @@ export default function StudentReportPage() {
                               cursor: 'pointer'
                             }}
                           >
-                            ✋ Raise
+                            Raise Query
                           </button>
                         )}
                       </td>
@@ -416,7 +414,7 @@ export default function StudentReportPage() {
         <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
             <h2 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span>✋ Raised Doubts & Teacher Clarifications</span>
+              <span>Raised Doubts & Teacher Clarifications</span>
               {doubts.length > 0 && <span className="badge badge-amber">{doubts.length}</span>}
             </h2>
             <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
@@ -434,7 +432,6 @@ export default function StudentReportPage() {
 
         {doubts.length === 0 ? (
           <div style={{ padding: '36px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-            <div style={{ fontSize: '2rem', marginBottom: '8px' }}>✋</div>
             <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-primary)' }}>No Doubts Raised Yet</div>
             <div style={{ fontSize: '0.75rem', maxWidth: '380px', margin: '4px auto 14px auto' }}>
               If you have any doubt regarding your marks, totaling, or steps evaluated, click "Raise Hand" to notify your teacher.
@@ -532,7 +529,6 @@ export default function StudentReportPage() {
                     </div>
                   ) : (
                     <div style={{ fontSize: '0.72rem', color: 'var(--warning)', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      <span>⏳</span>
                       <span>Assigned to <strong>{cleanEvaluator}</strong>. Waiting for review and response.</span>
                     </div>
                   )}
@@ -574,7 +570,6 @@ export default function StudentReportPage() {
               alignItems: 'center'
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ fontSize: '1.2rem' }}>✋</span>
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>Raise Clarification / Doubt</h3>
                   <p style={{ margin: 0, fontSize: '0.72rem', color: '#93c5fd' }}>Notify your teacher about marks or evaluation queries</p>
@@ -597,7 +592,7 @@ export default function StudentReportPage() {
 
               {doubtErrorMessage && (
                 <div className="alert alert-error" style={{ marginBottom: '14px' }}>
-                  ⚠ {doubtErrorMessage}
+                  {doubtErrorMessage}
                 </div>
               )}
 

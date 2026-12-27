@@ -220,7 +220,6 @@ export default function StudentDoubtsPage() {
           background: 'var(--bg-white)', borderRadius: '12px', border: '1px solid var(--border)',
           padding: '48px 24px', textAlign: 'center', color: 'var(--text-secondary)'
         }}>
-          <div style={{ fontSize: '2.4rem', marginBottom: '10px' }}>💬</div>
           <h3 style={{ margin: '0 0 6px 0', fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
             No doubts found
           </h3>
@@ -287,7 +286,7 @@ export default function StudentDoubtsPage() {
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <span className={`badge ${isResolved ? 'badge-green' : 'badge-amber'}`} style={{ padding: '3px 10px', borderRadius: '20px' }}>
-                      {isResolved ? '✓ RESOLVED' : '⏳ PENDING'}
+                      {isResolved ? 'RESOLVED' : 'PENDING'}
                     </span>
 
                     <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
@@ -337,7 +336,7 @@ export default function StudentDoubtsPage() {
                   </div>
                 ) : (
                   <div style={{ fontSize: '0.78rem', color: 'var(--warning)', marginBottom: '10px', fontStyle: 'italic', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span>⏳ Awaiting teacher review and response. Evaluator will verify your answers against the answer scheme.</span>
+                    <span>Awaiting teacher review and response. Evaluator will verify your answers against the answer scheme.</span>
                   </div>
                 )}
 
@@ -350,7 +349,7 @@ export default function StudentDoubtsPage() {
                         onClick={() => navigate(`/student/report/${doubt.sheetId}`)}
                         style={{ fontSize: '0.76rem', fontWeight: 600, padding: '5px 10px' }}
                       >
-                        📄 View in Answer Sheet
+                        View in Answer Sheet
                       </button>
                     )}
 
@@ -362,7 +361,7 @@ export default function StudentDoubtsPage() {
                       }}
                       style={{ fontSize: '0.76rem', fontWeight: 600, padding: '5px 10px' }}
                     >
-                      💬 {followUpDoubtId === doubt._id ? 'Cancel Follow-up' : 'Ask Follow-up Query'}
+                      {followUpDoubtId === doubt._id ? 'Cancel Follow-up' : 'Ask Follow-up Query'}
                     </button>
                   </div>
                 </div>

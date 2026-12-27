@@ -336,7 +336,7 @@ export default function CalendarPanel({ tokenKey = 'facultyToken', role = 'FACUL
                     )}
                     {t.reminderSent && (
                       <span title={t.emailSent ? 'In-app & Email sent' : 'In-app notification sent'}>
-                        · {t.emailSent ? '📧 Emailed' : '🔔 Reminded'}
+                        · {t.emailSent ? 'Emailed' : 'Reminded'}
                       </span>
                     )}
                   </div>
@@ -347,7 +347,7 @@ export default function CalendarPanel({ tokenKey = 'facultyToken', role = 'FACUL
                     onClick={() => remindNow(t._id)}
                     title="Send reminder now"
                   >
-                    🔔
+                    Remind
                   </button>
                 )}
                 <button className="cal-todo-del" onClick={() => deleteTask(t._id)} title="Delete">

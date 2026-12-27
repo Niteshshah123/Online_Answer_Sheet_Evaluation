@@ -63,8 +63,10 @@ const PdfControls = ({ label, icon, zoom, onZoomIn, onZoomOut, onRotate }) => (
   </div>
 );
 
-export default function FacultyEvaluationPage() {
-  const { sheetId } = useParams();
+export default function FacultyEvaluationPage({ mode = 'evaluate' }) {
+  const isReviewMode = mode === 'review';
+  const { sheetId, reviewId } = useParams();
+  const activeId = isReviewMode ? reviewId : sheetId;
   const navigate = useNavigate();
   const containerRef = useRef(null);
   const pageRootRef = useRef(null);
@@ -117,6 +119,12 @@ export default function FacultyEvaluationPage() {
   const [keyRotate, setKeyRotate] = useState(0);
 
   const [finalSubmittedToAdmin, setFinalSubmittedToAdmin] = useState(false);
+  const [reviewMeta, setReviewMeta] = useState(null);
+
+  const REVIEW_LOCKED_STATUSES = ['REVIEW_SUBMITTED', 'RETURNED_TO_ORIGINAL_FACULTY', 'FINALIZED', 'CANCELLED'];
+  const isSheetLocked = isReviewMode
+    ? REVIEW_LOCKED_STATUSES.includes(reviewMeta?.status)
+    : finalSubmittedToAdmin;
 
   const [sheetDoubts, setSheetDoubts] = useState([]);
   const [studentInfo, setStudentInfo] = useState({ name: 'Student', regNo: '—' });
@@ -156,10 +164,43 @@ export default function FacultyEvaluationPage() {
   };
 
   const load = async (activeSebToken = sebTokenRef.current) => {
-    if (!activeSebToken) { setLoading(false); return; }
+    if (!isReviewMode && !activeSebToken) { setLoading(false); return; }
     try {
       setLoading(true); setErrorMessage('');
       const token = localStorage.getItem('facultyToken');
+      if (isReviewMode) {
+        const res = await axios.get(`/api/faculty/reviews/sheet/${reviewId}`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        const d = res.data.data || {};
+        setRows(d.evaluations || []);
+        setQuestionPaperUrl(d.questionPaperUrl || null);
+        setSheetPdfUrl(d.sheetPdfUrl || null);
+        setAnswerKeyUrl(d.answerKeyUrl || null);
+        setExamType(d.examType || 'Mid_Term');
+        setFullExamMaxMarks(d.fullExamMaxMarks || 50);
+        setCoEvaluatorScore(0);
+        setCoEvaluatorMax(0);
+        setFinalSubmittedToAdmin(REVIEW_LOCKED_STATUSES.includes(d.status));
+        if (d.convertedScale) setTargetScale(d.convertedScale);
+        setStudentInfo({
+          name: d.studentName || 'Student',
+          regNo: d.registrationNumber || '—'
+        });
+        setReviewMeta({
+          reviewId: d.reviewId,
+          reviewAssignmentId: d.reviewAssignmentId,
+          status: d.status,
+          assignmentStatus: d.assignmentStatus,
+          originalFacultyName: d.originalFacultyName,
+          originalTotalMarks: d.originalTotalMarks,
+          reviewerTotalMarks: d.reviewerTotalMarks,
+          finalTotalMarks: d.finalTotalMarks
+        });
+        setSheetDoubts([]);
+        return;
+      }
+
       const res = await axios.get(`/api/faculty/evaluations?sheetId=${sheetId}`, { headers: sebHeaders(activeSebToken) });
       const d = res.data.data || {};
       setRows(d.evaluations || []);
@@ -199,15 +240,17 @@ export default function FacultyEvaluationPage() {
   };
 
   useEffect(() => {
-    if (sebSessionToken) {
+    if (isReviewMode) {
+      load();
+    } else if (sebSessionToken) {
       load(sebSessionToken);
     } else {
       setLoading(false);
     }
-  }, [sheetId, sebSessionToken]);
+  }, [sheetId, reviewId, isReviewMode, sebSessionToken]);
 
   useEffect(() => {
-    if (!sebSessionToken || !sheetId) return undefined;
+    if (isReviewMode || !sebSessionToken || !sheetId) return undefined;
     let cancelled = false;
     let hbInterval = null;
     let uiTickInterval = null;
@@ -454,9 +497,6 @@ export default function FacultyEvaluationPage() {
   const updateRow = (id, field, value) =>
     setRows(cur => cur.map(r => r.evaluationId === id ? { ...r, [field]: value } : r));
 
-  const updateMax = (id, value) =>
-    setRows(cur => cur.map(r => r.evaluationId === id ? { ...r, maxMark: Math.max(1, Math.round(Number(value))) } : r));
-
   const toggleRemark = (id) => setRemarkOpen(p => ({ ...p, [id]: !p[id] }));
 
   const validationErrors = useMemo(() => {
@@ -478,11 +518,19 @@ export default function FacultyEvaluationPage() {
   [rows]);
 
   const totals = useMemo(() => {
-    let myObtained = 0, myMax = 0;
+    let myObtained = 0, myMax = 0, finalReviewTotal = 0;
     rows.forEach(r => {
       if (r.maxMark != null) myMax += Number(r.maxMark);
-      if (r.marksObtained != null && r.marksObtained !== '') myObtained += Number(r.marksObtained);
+      if (r.marksObtained != null && r.marksObtained !== '') {
+        const rev = Number(r.marksObtained);
+        myObtained += rev;
+        if (isReviewMode && r.originalMarks !== null && r.originalMarks !== undefined) {
+          const orig = Number(r.originalMarks);
+          finalReviewTotal += Math.round(Math.max((orig + rev) / 2, rev) * 100) / 100;
+        }
+      }
     });
+    finalReviewTotal = Math.round(finalReviewTotal * 100) / 100;
 
     const cumulativeObtained = (coEvaluatorScore || 0) + myObtained;
     const fullMax = fullExamMaxMarks || (myMax + (coEvaluatorMax || 0)) || 50;
@@ -496,6 +544,7 @@ export default function FacultyEvaluationPage() {
     return {
       myObtained,
       myMax,
+      finalReviewTotal,
       coEvaluatorScore,
       coEvaluatorMax,
       cumulativeObtained,
@@ -506,12 +555,31 @@ export default function FacultyEvaluationPage() {
       nearPass,
       marksNeededToPass
     };
-  }, [rows, coEvaluatorScore, coEvaluatorMax, fullExamMaxMarks, targetScale]);
+  }, [rows, isReviewMode, coEvaluatorScore, coEvaluatorMax, fullExamMaxMarks, targetScale]);
 
   const handleDraft = async () => {
     if (hasErrors) { setErrorMessage('Fix validation errors before saving.'); return; }
     try {
       setMessage(''); setErrorMessage('');
+      if (isReviewMode) {
+        const token = localStorage.getItem('facultyToken');
+        await axios.put(
+          `/api/faculty/reviews/sheet/${reviewId}/draft`,
+          {
+            updates: rows.map(r => ({
+              evaluationId: r.evaluationId,
+              questionNumber: r.questionNumber,
+              reviewerMarks: r.marksObtained === '' || r.marksObtained === null || r.marksObtained === undefined ? null : Number(r.marksObtained),
+              comment: r.review || ''
+            }))
+          },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        navigate(reviewMeta?.reviewAssignmentId ? `/faculty/review/${reviewMeta.reviewAssignmentId}` : '/faculty/assignments?tab=reviewer', {
+          state: { message: 'Reviewer draft saved successfully.' }
+        });
+        return;
+      }
       await axios.put(`/api/faculty/evaluations/sheet/${sheetId}/draft`,
         { updates: rows.map(r => ({ evaluationId: r.evaluationId, marksObtained: r.marksObtained, review: r.review })) },
         { headers: sebHeaders() }
@@ -529,6 +597,25 @@ export default function FacultyEvaluationPage() {
     if (hasErrors) { setErrorMessage('Fix validation errors before submitting.'); return; }
     try {
       setMessage(''); setErrorMessage('');
+      if (isReviewMode) {
+        const token = localStorage.getItem('facultyToken');
+        await axios.put(
+          `/api/faculty/reviews/sheet/${reviewId}/submit`,
+          {
+            updates: rows.map(r => ({
+              evaluationId: r.evaluationId,
+              questionNumber: r.questionNumber,
+              reviewerMarks: Number(r.marksObtained),
+              comment: r.review || ''
+            }))
+          },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        navigate(reviewMeta?.reviewAssignmentId ? `/faculty/review/${reviewMeta.reviewAssignmentId}` : '/faculty/assignments?tab=reviewer', {
+          state: { message: 'Review submitted and locked successfully.' }
+        });
+        return;
+      }
       await axios.put(`/api/faculty/evaluations/sheet/${sheetId}/submit`,
         { updates: rows.map(r => ({ evaluationId: r.evaluationId, marksObtained: r.marksObtained, review: r.review })) },
         { headers: sebHeaders() }
@@ -624,9 +711,23 @@ export default function FacultyEvaluationPage() {
       }}
     >
 
-      {!sebSessionToken && (
+      {!isReviewMode && !sebSessionToken && (
         <SebGuardModal
           initialError={sebBlockedReason}
+          onBack={() => navigate('/faculty/assignments')}
+          onUnlocked={(data) => {
+            setSebBlockedReason('');
+            setSebSessionToken(data.sebSessionToken);
+            if (data.heartbeatIntervalSec) setHeartbeatSec(data.heartbeatIntervalSec);
+          }}
+        />
+      )}
+
+      {/* Safe Exam Browser Pre-Start / Unlock Guard */}
+      {!isReviewMode && sebBlockedReason && !sebSessionToken && (
+        <SebGuardModal
+          reason={sebBlockedReason}
+          sheetId={sheetId}
           onBack={() => navigate('/faculty/assignments')}
           onUnlocked={(data) => {
             setSebBlockedReason('');
@@ -652,20 +753,22 @@ export default function FacultyEvaluationPage() {
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            onClick={() => navigate('/faculty/assignments')}
+            onClick={() => navigate(isReviewMode ? (reviewMeta?.reviewAssignmentId ? `/faculty/review/${reviewMeta.reviewAssignmentId}` : '/faculty/assignments?tab=reviewer') : '/faculty/assignments')}
             style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600, fontSize: '0.78rem', color: 'var(--text-secondary)' }}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <line x1="19" y1="12" x2="5" y2="12"/>
               <polyline points="12 19 5 12 12 5"/>
             </svg>
-            Assignments
+            {isReviewMode ? 'Back to Sample' : 'Assignments'}
           </button>
           <div style={{ width: '1px', height: '22px', background: 'var(--border)' }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--amrita-maroon)' }}>Evaluation Workspace</span>
+            <span style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--amrita-maroon)' }}>
+              {isReviewMode ? 'Reviewer Re-Evaluation' : 'Evaluation Workspace'}
+            </span>
             <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', background: 'var(--bg-subtle)', border: '1px solid var(--border)', padding: '2px 8px', borderRadius: '4px', fontFamily: 'monospace', fontWeight: 600 }}>
-              {sheetId}
+              {isReviewMode ? `${studentInfo.regNo} · ${studentInfo.name}` : activeId}
             </span>
             <span style={{
               padding: '3px 10px',
@@ -798,7 +901,6 @@ export default function FacultyEvaluationPage() {
           flexShrink: 0
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '1rem' }}>✋</span>
             <span>
               <strong>Student Query / Doubt Raised:</strong>{' '}
               {sheetDoubts.map(d => `${d.questionNumber ? `Q${d.questionNumber}` : 'General'}: "${d.comment}" (${d.status})`).join(' | ')}
@@ -971,24 +1073,44 @@ export default function FacultyEvaluationPage() {
                       overflow: 'hidden',
                     }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 12px', background: err ? 'var(--error-bg)' : 'var(--bg-subtle)', borderBottom: '1px solid var(--border)' }}>
-                        <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>Q{row.questionNumber}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>Q{row.questionNumber}</span>
+                          {isReviewMode && (
+                            <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '1px 6px', borderRadius: '4px', background: 'rgba(56, 189, 248, 0.14)', color: '#0369a1' }}>
+                              Original: {row.originalMarks ?? '—'}
+                            </span>
+                          )}
+                        </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                           <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 600 }}>MAX</span>
-                          <input type="number" value={row.maxMark ?? ''} onChange={e => updateMax(row.evaluationId, e.target.value)}
-                            disabled={finalSubmittedToAdmin} min={1} step="1"
-                            style={{ width: '46px', padding: '2px 6px', fontSize: '0.75rem', fontWeight: 700, border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', textAlign: 'center', outline: 'none', background: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
-                          />
+                          <span
+                            title="Predefined max mark from Excel sheet"
+                            style={{
+                              minWidth: '34px',
+                              padding: '2px 8px',
+                              fontSize: '0.75rem',
+                              fontWeight: 700,
+                              border: '1px solid var(--border)',
+                              borderRadius: 'var(--radius-sm)',
+                              textAlign: 'center',
+                              background: 'var(--bg-white)',
+                              color: 'var(--text-primary)',
+                              userSelect: 'none'
+                            }}
+                          >
+                            {row.maxMark ?? '—'}
+                          </span>
                         </div>
                       </div>
                       <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           <input className="form-input" type="number" value={row.marksObtained ?? ''}
-                            placeholder={`0 – ${row.maxMark ?? 'max'}`}
-                            onChange={e => updateRow(row.evaluationId, 'marksObtained', e.target.value === '' ? null : Math.round(Number(e.target.value)))}
-                            disabled={finalSubmittedToAdmin} min={0} max={row.maxMark ?? undefined} step="1"
+                            placeholder={isReviewMode ? `Reviewer marks (0 – ${row.maxMark ?? 'max'})` : `0 – ${row.maxMark ?? 'max'}`}
+                            onChange={e => updateRow(row.evaluationId, 'marksObtained', e.target.value === '' ? null : isReviewMode ? e.target.value : Math.round(Number(e.target.value)))}
+                            disabled={isSheetLocked} min={0} max={row.maxMark ?? undefined} step={isReviewMode ? '0.01' : '1'}
                             style={{ flex: 1, borderColor: err ? 'var(--error)' : undefined, fontSize: '0.875rem', padding: '6px 10px' }}
                           />
-                          {!finalSubmittedToAdmin && (
+                          {!isSheetLocked && (
                             <button type="button" onClick={() => toggleRemark(row.evaluationId)}
                               style={{ flexShrink: 0, padding: '6px 10px', fontSize: '0.7rem', fontWeight: 600, border: `1px solid ${showRemark ? 'var(--amrita-maroon)' : 'var(--border)'}`, borderRadius: 'var(--radius-sm)', cursor: 'pointer', background: showRemark ? 'var(--accent-light)' : 'var(--bg-subtle)', color: showRemark ? 'var(--amrita-maroon)' : 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                               {showRemark ? '− Note' : '+ Note'}
@@ -1002,7 +1124,7 @@ export default function FacultyEvaluationPage() {
                             style={{ resize: 'none', fontSize: '0.78rem', padding: '6px 10px' }}
                           />
                         )}
-                        {finalSubmittedToAdmin && row.review && (
+                        {isSheetLocked && row.review && (
                           <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', margin: 0, fontStyle: 'italic' }}>{row.review}</p>
                         )}
 
@@ -1032,7 +1154,6 @@ export default function FacultyEvaluationPage() {
                                 alignItems: 'center',
                                 gap: '4px'
                               }}>
-                                <span>✋</span>
                                 <span>{hasPending ? 'Student Query Pending' : 'Query Resolved'}</span>
                                 <span style={{ opacity: 0.8, fontSize: '0.65rem' }}>({count}x)</span>
                               </span>
@@ -1080,6 +1201,14 @@ export default function FacultyEvaluationPage() {
                   <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Total Exam Raw Score</span>
                   <span style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>{totals.cumulativeObtained} / {totals.fullMax}</span>
                 </div>
+                {isReviewMode && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', fontSize: '0.76rem', color: 'var(--success)', fontWeight: 700 }}>
+                    <span>Final Score (MAX((Orig+Rev)/2, Rev)):</span>
+                    <span style={{ fontSize: '0.95rem', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
+                      {(isSheetLocked && reviewMeta?.finalTotalMarks != null ? reviewMeta.finalTotalMarks : totals.finalReviewTotal)} / {totals.fullMax}
+                    </span>
+                  </div>
+                )}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', paddingBottom: '10px', borderBottom: '1px solid var(--border)', marginBottom: '10px' }}>
                   <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Convert to</span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -1096,22 +1225,22 @@ export default function FacultyEvaluationPage() {
                 </div>
                 {totals.nearPass && (
                   <div style={{ marginTop: '8px', padding: '6px 10px', background: 'var(--warning-bg)', border: '1px solid var(--warning-border)', borderRadius: '4px', fontSize: '0.7rem', color: 'var(--warning)', fontWeight: 600 }}>
-                    💡 Moderation Notice: Student is {totals.marksNeededToPass} mark(s) short of passing ({totals.passThreshold}/{totals.scale}).
+                    Moderation Notice: Student is {totals.marksNeededToPass} mark(s) short of passing ({totals.passThreshold}/{totals.scale}).
                   </div>
                 )}
               </div>
 
-              {!finalSubmittedToAdmin ? (
+              {!isSheetLocked ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <button className="btn btn-primary btn-full" onClick={handleSubmit} disabled={hasErrors || !allEvaluated} style={{ opacity: hasErrors || !allEvaluated ? 0.5 : 1 }}>
-                    Complete Evaluation
+                    {isReviewMode ? 'Submit Review' : 'Complete Evaluation'}
                   </button>
-                  {!allEvaluated && <p style={{ fontSize: '0.72rem', color: 'var(--warning)', textAlign: 'center', margin: 0 }}>All questions must be marked before completing valuation.</p>}
+                  {!allEvaluated && <p style={{ fontSize: '0.72rem', color: 'var(--warning)', textAlign: 'center', margin: 0 }}>All questions must be marked before submitting.</p>}
                   <button className="btn btn-ghost btn-full" onClick={handleDraft} disabled={hasErrors}>Save Draft</button>
                 </div>
               ) : (
                 <div style={{ textAlign: 'center', padding: '10px', background: 'var(--success-bg)', border: '1px solid var(--success-border)', borderRadius: 'var(--radius)', fontSize: '0.78rem', color: 'var(--success)', fontWeight: 600 }}>
-                  Marks Permanently Locked (Final Submitted to Admin)
+                  {isReviewMode ? `Review Submitted & Locked (Final Total: ${reviewMeta?.finalTotalMarks ?? totals.myObtained})` : 'Marks Permanently Locked (Final Submitted to Admin)'}
                 </div>
               )}
             </div>
@@ -1190,7 +1319,7 @@ export default function FacultyEvaluationPage() {
             }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 800 }}>
-                  ✋ Student Query — Question {selectedQuestionDoubt.questionNumber}
+                  Student Query — Question {selectedQuestionDoubt.questionNumber}
                 </h3>
                 <p style={{ margin: '2px 0 0 0', fontSize: '0.72rem', color: '#93c5fd' }}>
                   {studentInfo.name} ({studentInfo.regNo}) &nbsp;•&nbsp; Raised {selectedQuestionDoubt.doubts.length} time{selectedQuestionDoubt.doubts.length > 1 ? 's' : ''}
@@ -1243,7 +1372,7 @@ export default function FacultyEvaluationPage() {
                 </label>
                 {finalSubmittedToAdmin ? (
                   <div style={{ padding: '8px 12px', background: 'var(--warning-bg)', border: '1px solid var(--warning-border)', borderRadius: '6px', fontSize: '0.74rem', color: 'var(--warning)', fontWeight: 600 }}>
-                    🔒 Marks are permanently locked (Exam submitted to Admin). You may provide an explanatory clarification below.
+                    Marks are permanently locked (Exam submitted to Admin). You may provide an explanatory clarification below.
                   </div>
                 ) : (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

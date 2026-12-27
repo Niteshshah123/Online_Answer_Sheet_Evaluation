@@ -7,6 +7,7 @@ const ExamRepository = require('../repositories/ExamRepository');
 const StudentRepository = require('../repositories/StudentRepository');
 const AuditLogRepository = require('../repositories/AuditLogRepository');
 const aumsExportAdapter = require('../adapters/excel/AUMSExportAdapter');
+const ReviewerService = require('./ReviewerService');
 
 class FacultyEvaluationService {
   async getFacultySheetEvaluations(facultyEmail, sheetId) {
@@ -148,6 +149,15 @@ class FacultyEvaluationService {
     }
 
     const exam = await ExamRepository.findById(sheet.examId);
+    if (exam?.finalSubmittedToAdmin) {
+      throw new AppError('Evaluation is permanently locked post Final Submission to Admin.', 403);
+    }
+    if (exam) {
+      await ReviewerService.assertOriginalMarksEditable(exam._id, faculty._id);
+    }
+    if (assignedEvaluations.some((ev) => ev.status === 'LOCKED' || ev.status === 'SUBMITTED')) {
+      throw new AppError('Evaluation is locked after submission to reviewer and cannot be edited unless unlocked by Admin.', 403);
+    }
 
     for (const update of updates || []) {
       const evaluation = await QuestionEvaluationRepository.findById(update.evaluationId);
@@ -156,6 +166,9 @@ class FacultyEvaluationService {
       if (evaluation.sheetId.toString() !== sheetId) continue;
       if (exam?.finalSubmittedToAdmin) {
         throw new AppError('Evaluation is permanently locked post Final Submission to Admin.', 403);
+      }
+      if (evaluation.status === 'LOCKED' || evaluation.status === 'SUBMITTED') {
+        throw new AppError('Evaluation is locked after submission to reviewer and cannot be edited unless unlocked by Admin.', 403);
       }
 
       if (update.marksObtained !== undefined && update.marksObtained !== null && update.marksObtained !== '') {
@@ -208,6 +221,13 @@ class FacultyEvaluationService {
     if (exam?.finalSubmittedToAdmin) {
       throw new AppError('Evaluation is permanently locked post Final Submission to Admin.', 403);
     }
+    if (exam) {
+      await ReviewerService.assertOriginalMarksEditable(exam._id, faculty._id);
+    }
+    if (assignedEvaluations.some((ev) => ev.status === 'LOCKED' || ev.status === 'SUBMITTED')) {
+      throw new AppError('Evaluation is locked after submission to reviewer and cannot be modified unless unlocked by Admin.', 403);
+    }
+    ReviewerService.assertEvaluationDeadlineOpen(exam);
 
     const updateMap = new Map();
     (updates || []).forEach((u) => updateMap.set(String(u.evaluationId), u));
@@ -218,26 +238,25 @@ class FacultyEvaluationService {
       if (markValue === null || markValue === undefined || markValue === '') {
         throw new AppError(`Cannot submit evaluation: Question ${ev.questionNumber} has not been evaluated yet. All assigned questions must be marked before submission.`, 400);
       }
+      const val = Number(markValue);
+      if (Number.isNaN(val) || !Number.isInteger(val)) {
+        throw new AppError(`Marks for Question ${ev.questionNumber} must be a whole integer`, 400);
+      }
+      if (val < 0) {
+        throw new AppError(`Marks for Question ${ev.questionNumber} cannot be negative`, 400);
+      }
+      const maxMark = exam?.questionWeightage?.[ev.questionNumber - 1];
+      if (maxMark != null && val > maxMark) {
+        throw new AppError(`Marks for Question ${ev.questionNumber} (${val}) cannot exceed maximum allowed mark (${maxMark})`, 400);
+      }
     }
 
-    for (const update of updates || []) {
-      const evaluation = await QuestionEvaluationRepository.findById(update.evaluationId);
-      if (!evaluation) continue;
-      if (evaluation.facultyId.toString() !== faculty._id.toString()) continue;
-      if (evaluation.sheetId.toString() !== sheetId) continue;
-
-      const val = Number(update.marksObtained);
-      if (Number.isNaN(val) || !Number.isInteger(val)) {
-        throw new AppError(`Marks for Question ${evaluation.questionNumber} must be a whole integer`, 400);
+    for (const evaluation of assignedEvaluations) {
+      const u = updateMap.get(String(evaluation._id));
+      if (u) {
+        evaluation.marksObtained = Number(u.marksObtained);
+        evaluation.review = u.review ?? evaluation.review;
       }
-      if (val < 0) throw new AppError(`Marks for Question ${evaluation.questionNumber} cannot be negative`, 400);
-
-      const maxMark = exam?.questionWeightage?.[evaluation.questionNumber - 1];
-      if (maxMark != null && val > maxMark) {
-        throw new AppError(`Marks for Question ${evaluation.questionNumber} (${val}) cannot exceed maximum allowed mark (${maxMark})`, 400);
-      }
-      evaluation.marksObtained = val;
-      evaluation.review = update.review ?? evaluation.review;
       evaluation.status = 'COMPLETED';
       evaluation.evaluatorSubmitted = true;
       evaluation.updatedAt = new Date();
@@ -260,12 +279,45 @@ class FacultyEvaluationService {
     const exam = await ExamRepository.findById(examId);
     if (!exam) throw new AppError('Exam not found', 404);
 
-    if (!exam.isPublished) {
-      throw new AppError('Cannot submit to Admin: Marks must be published for student review first.', 400);
+    if (exam.finalSubmittedToAdmin) {
+      throw new AppError('Exam has already been final-submitted to Admin.', 400);
     }
 
-    // Verify all answer sheets for this exam have 100% completed question evaluations
     const answerSheets = await AnswerSheetRepository.findAll({ examId });
+    const allocations = await QuestionAllocationRepository.findByExam(exam._id);
+    const isCourseInCharge = Boolean(
+      exam.courseInChargeFacultyId &&
+      (String(exam.courseInChargeFacultyId) === String(faculty._id) ||
+        (faculty.userId && String(exam.courseInChargeFacultyId) === String(faculty.userId)))
+    );
+    const isAllocated = (allocations || []).some((a) => String(a.facultyId) === String(faculty._id));
+    let hasSheetEvaluation = isAllocated || isCourseInCharge;
+    if (!hasSheetEvaluation && answerSheets.length > 0) {
+      for (const sh of answerSheets) {
+        const facEvals = await QuestionEvaluationRepository.findAll({ sheetId: sh._id, facultyId: faculty._id });
+        if (facEvals && facEvals.length > 0) {
+          hasSheetEvaluation = true;
+          break;
+        }
+      }
+    }
+
+    if (exam.courseInChargeFacultyId ? !isCourseInCharge : !hasSheetEvaluation) {
+      throw new AppError('Access denied: Only the Course In-Charge / allocated evaluating faculty can final-submit this exam.', 403);
+    }
+
+    const examFacultyIds = Array.from(new Set((allocations || []).map((a) => String(a.facultyId))));
+    const inChargeId = exam.courseInChargeFacultyId ? String(exam.courseInChargeFacultyId) : null;
+    const coEvaluatorIds = examFacultyIds.filter((id) => id !== inChargeId);
+    const handedOverIds = (exam.handedOverFacultyIds || []).map((id) => String(id));
+    const allCoHandedOver = coEvaluatorIds.length === 0 || coEvaluatorIds.every((id) => handedOverIds.includes(id));
+    if (!allCoHandedOver) {
+      throw new AppError('Cannot perform Final Submit: Co-faculty evaluations have not been handed over to the Course In-Charge yet.', 400);
+    }
+
+    await ReviewerService.assertExamReviewsFinalizedForPublishOrSubmit(exam, 'perform Final Submit to Admin');
+
+    // Verify all answer sheets for this exam have 100% completed question evaluations
     for (const sheet of answerSheets) {
       const evals = await QuestionEvaluationRepository.findAll({ sheetId: sheet._id });
       const pendingCount = evals.filter((e) => e.marksObtained === null || e.marksObtained === undefined).length;
@@ -283,7 +335,10 @@ class FacultyEvaluationService {
     }
 
     exam.finalSubmittedToAdmin = true;
+    exam.evaluationStatus = 'SUBMITTED_TO_ADMIN';
     await exam.save();
+
+    await ReviewerService.markAssignmentsSubmittedToAdmin(exam._id);
 
     await AuditLogRepository.create({
       action: 'FACULTY_FINAL_SUBMIT_TO_ADMIN',
@@ -327,6 +382,9 @@ class FacultyEvaluationService {
           throw new AppError(`Cannot Publish for Review: Co-faculty or section evaluations are incomplete. ${pendingCount} question(s) remain un-evaluated across section papers.`, 400);
         }
       }
+
+      // 3. Verify reviewer evaluation is completed and finalized if reviewer is configured
+      await ReviewerService.assertExamReviewsFinalizedForPublishOrSubmit(exam, 'publish results for review');
     }
 
     exam.isPublished = !exam.isPublished;
@@ -410,12 +468,17 @@ class FacultyEvaluationService {
       let rawScore = 0;
       let isComplete = true;
       evals.forEach((e) => {
-        if (e.marksObtained !== null && e.marksObtained !== undefined) {
-          rawScore += Number(e.marksObtained);
+        const effectiveMark =
+          e.finalMarksObtained !== null && e.finalMarksObtained !== undefined
+            ? e.finalMarksObtained
+            : e.marksObtained;
+        if (effectiveMark !== null && effectiveMark !== undefined) {
+          rawScore += Number(effectiveMark);
         } else {
           isComplete = false;
         }
       });
+      rawScore = Math.round(rawScore * 100) / 100;
 
       const convertedMarks = fullRawMarks > 0 ? Math.round((rawScore / fullRawMarks) * convertedScale) : 0;
 
@@ -446,6 +509,13 @@ class FacultyEvaluationService {
     const evaluations = await QuestionEvaluationRepository.findAll({ sheetId, facultyId: faculty._id });
     if (!evaluations.length) {
       throw new AppError('Access denied: You are not allocated to this answer sheet.', 403);
+    }
+    const exam = await ExamRepository.findById(sheet.examId);
+    if (exam?.finalSubmittedToAdmin) {
+      throw new AppError('Evaluation is permanently locked post Final Submission to Admin.', 403);
+    }
+    if (exam) {
+      await ReviewerService.assertOriginalMarksEditable(exam._id, faculty._id);
     }
     for (const evaluation of evaluations) {
       if (evaluation.status === 'LOCKED' || evaluation.status === 'SUBMITTED') {

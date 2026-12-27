@@ -69,6 +69,19 @@ export default function ExamsPage() {
   const [exams, setExams] = useState([]);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState('table'); // 'card' | 'table'
+  const [adminTab, setAdminTab] = useState('exams'); // 'exams' | 'reviews'
+  const [reviewBatches, setReviewBatches] = useState([]);
+  const [teachersList, setTeachersList] = useState([]);
+  const [reassignTarget, setReassignTarget] = useState(null);
+  const [newReviewerId, setNewReviewerId] = useState('');
+  const [reassignReason, setReassignReason] = useState('');
+  const [reassigning, setReassigning] = useState(false);
+  const [deadlineExam, setDeadlineExam] = useState(null);
+  const [evalDeadlineInput, setEvalDeadlineInput] = useState('');
+  const [revDeadlineInput, setRevDeadlineInput] = useState('');
+  const [deadlineReason, setDeadlineReason] = useState('');
+  const [savingDeadlines, setSavingDeadlines] = useState(false);
+  const [inspectBatch, setInspectBatch] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
@@ -107,9 +120,52 @@ export default function ExamsPage() {
     }
   };
 
+  const fetchReviewBatches = async () => {
+    try {
+      const [revRes, teachRes] = await Promise.all([
+        axios.get('/api/admin/reviews', { headers: authHeader() }),
+        axios.get('/api/admin/teachers', { headers: authHeader() })
+      ]);
+      setReviewBatches(revRes.data?.data || []);
+      setTeachersList(teachRes.data?.data || []);
+    } catch (err) {
+      console.error('Failed to load admin review batches:', err);
+    }
+  };
+
   useEffect(() => {
     fetchExams();
+    fetchReviewBatches();
   }, []);
+
+  const handleOpenReassign = (batch) => {
+    setReassignTarget(batch);
+    setNewReviewerId('');
+    setReassignReason('');
+  };
+
+  const handleSubmitReassign = async (e) => {
+    e.preventDefault();
+    if (!reassignTarget || !newReviewerId || reassigning) return;
+    try {
+      setReassigning(true);
+      setMessage('');
+      setError('');
+      const res = await axios.post(
+        `/api/admin/reviews/${reassignTarget.assignmentId}/reassign`,
+        { newReviewerFacultyId: newReviewerId, reason: reassignReason },
+        { headers: authHeader() }
+      );
+      const d = res.data?.data || {};
+      setMessage(`Reassigned ${d.reassignedPendingCount ?? ''} pending review(s) to ${d.newReviewer?.name || 'new reviewer'}. Completed reviews remain preserved.`);
+      setReassignTarget(null);
+      await fetchReviewBatches();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to reassign reviewer.');
+    } finally {
+      setReassigning(false);
+    }
+  };
 
   const toggleGroupCollapse = (key) => {
     setCollapsedGroups(prev => ({
@@ -134,6 +190,47 @@ export default function ExamsPage() {
       await fetchExams();
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to toggle publication status.');
+    }
+  };
+
+  const handleOpenDeadlines = (examObj) => {
+    const toLocalInput = (val) => {
+      if (!val) return '';
+      const d = new Date(val);
+      if (Number.isNaN(d.getTime())) return '';
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+    setDeadlineExam(examObj);
+    setEvalDeadlineInput(toLocalInput(examObj.evaluationDeadline));
+    setRevDeadlineInput(toLocalInput(examObj.reviewDeadline));
+    setDeadlineReason('');
+  };
+
+  const handleSaveDeadlines = async (e) => {
+    e.preventDefault();
+    if (!deadlineExam || savingDeadlines) return;
+    try {
+      setSavingDeadlines(true);
+      setMessage('');
+      setError('');
+      await axios.put(
+        `/api/admin/exams/${deadlineExam._id}/deadlines`,
+        {
+          evaluationDeadline: evalDeadlineInput ? new Date(evalDeadlineInput).toISOString() : null,
+          reviewDeadline: revDeadlineInput ? new Date(revDeadlineInput).toISOString() : null,
+          reason: deadlineReason
+        },
+        { headers: authHeader() }
+      );
+      setMessage(`Updated evaluation & review deadlines for ${deadlineExam.subject} Sec ${deadlineExam.section}.`);
+      setDeadlineExam(null);
+      await fetchExams();
+      await fetchReviewBatches();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to update deadlines.');
+    } finally {
+      setSavingDeadlines(false);
     }
   };
 
@@ -370,6 +467,164 @@ export default function ExamsPage() {
 
       {message && <div className="alert alert-success">{message}</div>}
       {error && <div className="alert alert-error">{error}</div>}
+
+      {/* Top Admin Section Tabs: Exams & Publishing | Reviewer Assignments */}
+      <div style={{ display: 'flex', gap: '8px', borderBottom: '2px solid var(--border)' }}>
+        <button
+          type="button"
+          onClick={() => setAdminTab('exams')}
+          style={{
+            padding: '10px 18px',
+            fontSize: '0.88rem',
+            fontWeight: adminTab === 'exams' ? 800 : 600,
+            color: adminTab === 'exams' ? 'var(--amrita-maroon)' : 'var(--text-secondary)',
+            background: 'transparent',
+            border: 'none',
+            borderBottom: `3px solid ${adminTab === 'exams' ? 'var(--amrita-maroon)' : 'transparent'}`,
+            cursor: 'pointer',
+            marginBottom: '-2px'
+          }}
+        >
+          Exams &amp; Publishing ({exams.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setAdminTab('reviews')}
+          style={{
+            padding: '10px 18px',
+            fontSize: '0.88rem',
+            fontWeight: adminTab === 'reviews' ? 800 : 600,
+            color: adminTab === 'reviews' ? '#6d28d9' : 'var(--text-secondary)',
+            background: 'transparent',
+            border: 'none',
+            borderBottom: `3px solid ${adminTab === 'reviews' ? '#6d28d9' : 'transparent'}`,
+            cursor: 'pointer',
+            marginBottom: '-2px'
+          }}
+        >
+          Reviewer Assignments ({reviewBatches.length})
+        </button>
+      </div>
+
+      {adminTab === 'reviews' ? (
+        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div className="card-header">
+            <div>
+              <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 700 }}>
+                Reviewer Batches &amp; Reassignment Control
+              </h3>
+              <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                Completed student reviews are preserved permanently. Only remaining pending papers transfer when reassigning.
+              </p>
+            </div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={fetchReviewBatches}>
+              Refresh
+            </button>
+          </div>
+
+          <div className="table-wrap" style={{ margin: 0 }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Subject &amp; Cohort</th>
+                  <th>Original Evaluator</th>
+                  <th>Current Reviewer</th>
+                  <th>20% Sample Progress</th>
+                  <th>Review Deadline</th>
+                  <th>Status</th>
+                  <th>History</th>
+                  <th style={{ textAlign: 'right' }}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reviewBatches.map((rb) => {
+                  const canReassign =
+                    !['FINALIZED', 'REVIEW_SUBMITTED', 'RETURNED_TO_ORIGINAL_FACULTY', 'SUBMITTED_TO_ADMIN', 'PUBLISHED', 'CANCELLED'].includes(rb.status) &&
+                    (rb.pendingReviews > 0 || ['EVALUATION_IN_PROGRESS', 'EVALUATION_SUBMITTED'].includes(rb.status));
+                  const dl = rb.reviewDeadline ? new Date(rb.reviewDeadline) : null;
+                  const dlLabel = dl && !Number.isNaN(dl.getTime())
+                    ? dl.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                    : 'Not set';
+                  return (
+                    <tr key={rb.assignmentId}>
+                      <td>
+                        <div style={{ fontWeight: 700 }}>{rb.course} · {rb.subject}</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                          Sem {rb.semester} · Sec {rb.section} · {rb.examType}
+                        </div>
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{rb.originalFaculty?.name || 'N/A'}</div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{rb.originalFaculty?.email}</div>
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{rb.reviewer?.name || 'N/A'}</div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{rb.reviewer?.email}</div>
+                      </td>
+                      <td>
+                        <strong>{rb.completedReviews}</strong> / {rb.selectedStudentCount || 0} completed
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                          20% sample · {rb.pendingReviews} pending ({rb.eligibleStudentCount} eligible)
+                        </div>
+                      </td>
+                      <td style={{ fontSize: '0.74rem' }}>{dlLabel}</td>
+                      <td>
+                        <span className={`badge ${['FINALIZED', 'SUBMITTED_TO_ADMIN', 'PUBLISHED'].includes(rb.status) ? 'badge-green' : rb.status === 'REVIEW_IN_PROGRESS' ? 'badge-amber' : 'badge-gray'}`}>
+                          {rb.status}
+                        </span>
+                      </td>
+                      <td style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                        {rb.reassignmentHistory && rb.reassignmentHistory.length > 0 ? (
+                          <div>
+                            {rb.reassignmentHistory.map((h, i) => (
+                              <div key={i}>
+                                → {h.toReviewerName || 'Reviewer'} ({h.reassignedPendingCount} papers)
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span style={{ color: 'var(--text-muted)' }}>None</span>
+                        )}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'inline-flex', gap: '6px' }}>
+                          {rb.reviews && rb.reviews.length > 0 && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => setInspectBatch(rb)}
+                            >
+                              View Marks ({rb.reviews.length})
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            disabled={!canReassign}
+                            style={{ opacity: canReassign ? 1 : 0.45, cursor: canReassign ? 'pointer' : 'not-allowed' }}
+                            onClick={() => canReassign && handleOpenReassign(rb)}
+                            title={canReassign ? 'Reassign remaining pending papers to another reviewer' : 'No pending reviews left to reassign'}
+                          >
+                            Reassign Reviewer
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {reviewBatches.length === 0 && (
+                  <tr>
+                    <td colSpan="8" style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)' }}>
+                      No reviewer assignments have been created yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <>
 
       {/* ────────────────────────────────────────────────────────
           1. TOP SUMMARY METRIC CARDS
@@ -1015,6 +1270,15 @@ export default function ExamsPage() {
                         <div style={{ display: 'inline-flex', gap: '6px', justifyContent: 'flex-end' }}>
                           <button
                             type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ fontSize: '0.72rem', padding: '3px 8px' }}
+                            title="Configure or extend evaluation & review deadlines"
+                            onClick={() => handleOpenDeadlines(exam)}
+                          >
+                            Deadlines
+                          </button>
+                          <button
+                            type="button"
                             className={`btn btn-sm ${exam.isPublished ? 'btn-danger' : 'btn-success'}`}
                             style={{
                               fontSize: '0.72rem', padding: '3px 8px',
@@ -1056,6 +1320,225 @@ export default function ExamsPage() {
                 })}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+        </>
+      )}
+
+      {/* Reassign Reviewer Modal */}
+      {reassignTarget && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 10050,
+            padding: '16px'
+          }}
+        >
+          <div className="card" style={{ width: '100%', maxWidth: '460px', padding: '22px' }}>
+            <h3 style={{ margin: '0 0 6px', fontSize: '1.05rem', fontWeight: 800 }}>
+              Reassign Remaining Pending Reviews
+            </h3>
+            <p style={{ margin: '0 0 14px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              {reassignTarget.completedReviews} completed review(s) stay with <strong>{reassignTarget.reviewer?.name}</strong>.
+              Only the remaining <strong>{reassignTarget.pendingReviews}</strong> pending paper(s) will be reassigned.
+            </p>
+
+            <form onSubmit={handleSubmitReassign}>
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '4px' }}>
+                  Select New Reviewer <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <select
+                  className="form-control"
+                  value={newReviewerId}
+                  onChange={(e) => setNewReviewerId(e.target.value)}
+                  required
+                  style={{ width: '100%', padding: '8px 10px' }}
+                >
+                  <option value="">-- Choose Faculty Account --</option>
+                  {teachersList
+                    .filter((t) => {
+                      const em = String(t.email || '').toLowerCase();
+                      const origEm = String(reassignTarget.originalFaculty?.email || '').toLowerCase();
+                      const revEm = String(reassignTarget.reviewer?.email || '').toLowerCase();
+                      return (
+                        String(t._id) !== String(reassignTarget.originalFaculty?._id) &&
+                        String(t._id) !== String(reassignTarget.reviewer?._id) &&
+                        (!origEm || em !== origEm) &&
+                        (!revEm || em !== revEm)
+                      );
+                    })
+                    .map((t) => (
+                      <option key={t._id} value={t._id}>
+                        {t.name} ({t.email})
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div style={{ marginBottom: '16px' }}>
+                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '4px' }}>
+                  Reason / Audit Note
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="e.g., Original reviewer unavailable"
+                  value={reassignReason}
+                  onChange={(e) => setReassignReason(e.target.value)}
+                  style={{ width: '100%', padding: '8px 10px', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setReassignTarget(null)}
+                  disabled={reassigning}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={reassigning || !newReviewerId}>
+                  {reassigning ? 'Reassigning...' : 'Confirm Reassignment'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Set / Extend Evaluation & Review Deadlines Modal */}
+      {deadlineExam && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 10050,
+            padding: '16px'
+          }}
+        >
+          <div className="card" style={{ width: '100%', maxWidth: '460px', padding: '22px' }}>
+            <h3 style={{ margin: '0 0 6px', fontSize: '1.05rem', fontWeight: 800 }}>
+              Configure / Extend Deadlines
+            </h3>
+            <p style={{ margin: '0 0 14px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              {deadlineExam.course} · {deadlineExam.subject} (Sem {deadlineExam.semester} · Sec {deadlineExam.section})
+            </p>
+            <form onSubmit={handleSaveDeadlines}>
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '4px' }}>
+                  Original Faculty Evaluation Deadline
+                </label>
+                <input
+                  type="datetime-local"
+                  className="form-control"
+                  value={evalDeadlineInput}
+                  onChange={(e) => setEvalDeadlineInput(e.target.value)}
+                  style={{ width: '100%', padding: '8px 10px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '4px' }}>
+                  Reviewer Evaluation Deadline
+                </label>
+                <input
+                  type="datetime-local"
+                  className="form-control"
+                  value={revDeadlineInput}
+                  onChange={(e) => setRevDeadlineInput(e.target.value)}
+                  style={{ width: '100%', padding: '8px 10px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ marginBottom: '16px' }}>
+                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '4px' }}>
+                  Extension / Configuration Note
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="e.g., Extended by 48 hours on request"
+                  value={deadlineReason}
+                  onChange={(e) => setDeadlineReason(e.target.value)}
+                  style={{ width: '100%', padding: '8px 10px', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDeadlineExam(null)} disabled={savingDeadlines}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={savingDeadlines}>
+                  {savingDeadlines ? 'Saving...' : 'Save Deadlines'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Inspect Review Marks Modal */}
+      {inspectBatch && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 10050,
+            padding: '16px'
+          }}
+        >
+          <div className="card" style={{ width: '100%', maxWidth: '680px', maxHeight: '85vh', overflowY: 'auto', padding: '22px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800 }}>
+                  Review Marks Summary — {inspectBatch.subject} (Sec {inspectBatch.section})
+                </h3>
+                <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  Original: {inspectBatch.originalFaculty?.name} · Reviewer: {inspectBatch.reviewer?.name}
+                </p>
+              </div>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setInspectBatch(null)}>
+                Close
+              </button>
+            </div>
+            <div className="table-wrap" style={{ margin: 0 }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Original Marks</th>
+                    <th>Reviewer Marks</th>
+                    <th>Final Marks (MAX)</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(inspectBatch.reviews || []).map((r, i) => (
+                    <tr key={r.reviewId}>
+                      <td>{i + 1}</td>
+                      <td style={{ fontWeight: 700 }}>{r.originalTotalMarks ?? '—'}</td>
+                      <td style={{ fontWeight: 700, color: 'var(--amrita-maroon)' }}>{r.reviewerTotalMarks ?? '—'}</td>
+                      <td style={{ fontWeight: 800, color: 'var(--success)' }}>{r.finalTotalMarks ?? '—'}</td>
+                      <td><span className="badge badge-gray">{r.status}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
