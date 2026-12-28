@@ -2,6 +2,7 @@ const express = require('express');
 const AppError = require('../exceptions/AppError');
 const facultyService = require('../services/FacultyService');
 const facultyEvaluationService = require('../services/FacultyEvaluationService');
+const reviewerService = require('../services/ReviewerService');
 const facultyAuthMiddleware = require('../middleware/facultyAuthMiddleware');
 const sebMiddleware = require('../middleware/sebMiddleware');
 
@@ -233,6 +234,70 @@ router.put('/profile', facultyAuthMiddleware, async (req, res, next) => {
 router.get('/me', facultyAuthMiddleware, async (req, res, next) => {
   try {
     res.json({ success: true, data: { name: req.user.name, email: req.user.email, role: req.user.role } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Reviewer Evaluation Module routes
+router.post('/exams/:examId/submit-to-reviewer', facultyAuthMiddleware, async (req, res, next) => {
+  try {
+    const result = await reviewerService.submitToReviewer(req.user.email, req.params.examId);
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/reviews', facultyAuthMiddleware, async (req, res, next) => {
+  try {
+    const result = await reviewerService.getReviewerAssignments(req.user.email);
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/returned-reviews', facultyAuthMiddleware, async (req, res, next) => {
+  try {
+    const result = await reviewerService.getReturnedReviewsForOriginalFaculty(req.user.email);
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/reviews/sheet/:reviewId', facultyAuthMiddleware, async (req, res, next) => {
+  try {
+    const result = await reviewerService.getStudentReviewWorkspace(req.user.email, req.params.reviewId);
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/reviews/sheet/:reviewId/draft', facultyAuthMiddleware, async (req, res, next) => {
+  try {
+    const result = await reviewerService.saveReviewDraft(req.user.email, req.params.reviewId, req.body.updates);
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/reviews/sheet/:reviewId/submit', facultyAuthMiddleware, async (req, res, next) => {
+  try {
+    const result = await reviewerService.submitStudentReview(req.user.email, req.params.reviewId, req.body.updates);
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/reviews/:assignmentId', facultyAuthMiddleware, async (req, res, next) => {
+  try {
+    const result = await reviewerService.getReviewerAssignmentDetails(req.user.email, req.params.assignmentId);
+    res.json({ success: true, data: result });
   } catch (error) {
     next(error);
   }

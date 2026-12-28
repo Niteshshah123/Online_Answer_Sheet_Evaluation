@@ -6,6 +6,7 @@ const AnswerSheetRepository = require('../repositories/AnswerSheetRepository');
 const StudentRepository = require('../repositories/StudentRepository');
 const ExamRepository = require('../repositories/ExamRepository');
 const AuditLogRepository = require('../repositories/AuditLogRepository');
+const ReviewerService = require('./ReviewerService');
 const bcrypt = require('bcryptjs');
 
 class FacultyService {
@@ -98,6 +99,7 @@ class FacultyService {
 
     const evaluations = await QuestionEvaluationRepository.findAll({ facultyId: faculty._id });
     const sheets = {};
+    const examReviewCache = new Map();
 
     for (const evaluation of evaluations) {
       const sheetId = evaluation.sheetId.toString();
@@ -107,6 +109,7 @@ class FacultyService {
         const exam = sheet ? await ExamRepository.findById(sheet.examId) : null;
         let courseInChargeName = 'Course In-Charge';
         let allCoEvaluatorsHandedOver = true;
+        let reviewSummary = { reviewerInfo: null, reviewAssignment: null };
         if (exam) {
           if (exam.courseInChargeFacultyId) {
             const inChargeFac = await FacultyRepository.findById(exam.courseInChargeFacultyId);
@@ -118,6 +121,12 @@ class FacultyService {
           const coEvaluatorIds = examFacultyIds.filter(id => id !== inChargeId);
           const handedOverIds = (exam.handedOverFacultyIds || []).map(id => id.toString());
           allCoEvaluatorsHandedOver = coEvaluatorIds.length === 0 || coEvaluatorIds.every(id => handedOverIds.includes(id));
+
+          const cacheKey = exam._id.toString();
+          if (!examReviewCache.has(cacheKey)) {
+            examReviewCache.set(cacheKey, await ReviewerService.getExamReviewSummaryForFaculty(exam, faculty._id));
+          }
+          reviewSummary = examReviewCache.get(cacheKey);
         }
 
         sheets[sheetId] = {
@@ -136,12 +145,18 @@ class FacultyService {
           examContext: exam ? `${exam.semester} ${exam.section} ${exam.examType}` : '',
           finalSubmittedToAdmin: Boolean(exam?.finalSubmittedToAdmin),
           isPublished: Boolean(exam?.isPublished),
+          academicSession: exam?.academicSession || '',
+          evaluationDeadline: exam?.evaluationDeadline || null,
+          reviewDeadline: exam?.reviewDeadline || null,
+          evaluationStatus: exam?.evaluationStatus || 'EVALUATION_IN_PROGRESS',
           courseInChargeFacultyId: exam?.courseInChargeFacultyId || null,
           courseInChargeName,
           isCourseInCharge: Boolean(exam?.courseInChargeFacultyId && exam.courseInChargeFacultyId.toString() === faculty._id.toString()),
           handedOverFacultyIds: (exam?.handedOverFacultyIds || []).map((id) => id.toString()),
           isHandedOver: Boolean((exam?.handedOverFacultyIds || []).some((id) => id.toString() === faculty._id.toString())),
           allCoEvaluatorsHandedOver,
+          reviewerInfo: reviewSummary.reviewerInfo,
+          reviewAssignment: reviewSummary.reviewAssignment,
           questionNumbers: [],
           statuses: [],
           marks: [],
@@ -193,12 +208,18 @@ class FacultyService {
         examContext: item.examContext,
         finalSubmittedToAdmin: item.finalSubmittedToAdmin,
         isPublished: item.isPublished,
+        academicSession: item.academicSession || '',
+        evaluationDeadline: item.evaluationDeadline || null,
+        reviewDeadline: item.reviewDeadline || null,
+        evaluationStatus: item.evaluationStatus || 'EVALUATION_IN_PROGRESS',
         courseInChargeFacultyId: item.courseInChargeFacultyId,
         courseInChargeName: item.courseInChargeName,
         isCourseInCharge: item.isCourseInCharge,
         handedOverFacultyIds: item.handedOverFacultyIds,
         isHandedOver: item.isHandedOver,
         allCoEvaluatorsHandedOver: item.allCoEvaluatorsHandedOver,
+        reviewerInfo: item.reviewerInfo || null,
+        reviewAssignment: item.reviewAssignment || null,
         questionRange,
         status,
         evaluationSummary: summary,
@@ -207,7 +228,7 @@ class FacultyService {
     });
   }
 
-  async updateEvaluation(evaluationId, facultyEmail, payload) {
+  async updateEvaluation(evaluationId, facultyEmail, payload = {}) {
     const faculty = await FacultyRepository.findOne({ email: facultyEmail });
     if (!faculty) {
       throw new AppError('Faculty not found', 404);
@@ -222,21 +243,44 @@ class FacultyService {
       throw new AppError('Access denied', 403);
     }
 
-    if ((evaluation.status === 'LOCKED' || evaluation.status === 'UNLOCK_REQUESTED') && payload.force !== true) {
-      throw new AppError('This evaluation is locked and can only be modified after admin unlock', 403);
+    const sheet = await AnswerSheetRepository.findById(evaluation.sheetId);
+    const exam = sheet ? await ExamRepository.findById(sheet.examId) : null;
+
+    if (exam?.finalSubmittedToAdmin) {
+      throw new AppError('Evaluation is permanently locked post Final Submission to Admin.', 403);
+    }
+
+    if (['LOCKED', 'SUBMITTED', 'COMPLETED', 'UNLOCK_REQUESTED'].includes(evaluation.status)) {
+      throw new AppError('This evaluation is locked/completed and can only be modified after admin unlock.', 403);
+    }
+
+    if (exam) {
+      await ReviewerService.assertOriginalMarksEditable(exam._id, faculty._id);
+      ReviewerService.assertEvaluationDeadlineOpen(exam);
     }
 
     if (payload.marksObtained !== undefined) {
-      // clamp to exam question max if available
-      const sheet = await AnswerSheetRepository.findById(evaluation.sheetId);
-      const exam = sheet ? await ExamRepository.findById(sheet.examId) : null;
-      const maxMark = exam?.questionWeightage?.[evaluation.questionNumber - 1];
-      evaluation.marksObtained = (maxMark != null) ? Math.min(payload.marksObtained, maxMark) : payload.marksObtained;
+      if (payload.marksObtained === null || payload.marksObtained === '') {
+        evaluation.marksObtained = null;
+      } else {
+        const val = Number(payload.marksObtained);
+        if (Number.isNaN(val) || !Number.isInteger(val)) {
+          throw new AppError(`Marks for Question ${evaluation.questionNumber} must be a whole integer`, 400);
+        }
+        if (val < 0) {
+          throw new AppError(`Marks for Question ${evaluation.questionNumber} cannot be negative`, 400);
+        }
+        const maxMark = exam?.questionWeightage?.[evaluation.questionNumber - 1];
+        if (maxMark != null && val > maxMark) {
+          throw new AppError(`Marks for Question ${evaluation.questionNumber} (${val}) cannot exceed maximum allowed mark (${maxMark})`, 400);
+        }
+        evaluation.marksObtained = val;
+      }
     }
     if (payload.review !== undefined) {
       evaluation.review = payload.review;
     }
-    if (payload.status) {
+    if (payload.status && ['PENDING', 'DRAFT'].includes(payload.status)) {
       evaluation.status = payload.status;
     }
     if (payload.requestUnlock) {

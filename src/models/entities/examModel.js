@@ -1,6 +1,19 @@
 const mongoose = require('mongoose');
 
+const deadlineExtensionSchema = new mongoose.Schema(
+  {
+    kind: { type: String, enum: ['EVALUATION', 'REVIEW'], required: true },
+    previousDeadline: { type: Date, default: null },
+    newDeadline: { type: Date, required: true },
+    extendedBy: { type: String, required: true },
+    extendedAt: { type: Date, default: Date.now },
+    reason: { type: String, default: '' }
+  },
+  { _id: false }
+);
+
 const examSchema = new mongoose.Schema({
+  academicSession: { type: String, default: '' },
   course: { type: String, required: true },
   subject: { type: String, required: true },
   semester: { type: String, required: true },
@@ -12,6 +25,14 @@ const examSchema = new mongoose.Schema({
   answerKeyUrl: { type: String, default: '' },
   courseInChargeFacultyId: { type: mongoose.Schema.Types.ObjectId, ref: 'Faculty', default: null },
   handedOverFacultyIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Faculty' }],
+  evaluationDeadline: { type: Date, default: null },
+  reviewDeadline: { type: Date, default: null },
+  deadlineExtensionHistory: [deadlineExtensionSchema],
+  evaluationStatus: {
+    type: String,
+    enum: ['EVALUATION_IN_PROGRESS', 'EVALUATION_SUBMITTED', 'SUBMITTED_TO_ADMIN', 'PUBLISHED'],
+    default: 'EVALUATION_IN_PROGRESS'
+  },
   finalSubmittedToAdmin: { type: Boolean, default: false },
   isPublished: { type: Boolean, default: false },
   status: { type: String, default: 'ACTIVE' },

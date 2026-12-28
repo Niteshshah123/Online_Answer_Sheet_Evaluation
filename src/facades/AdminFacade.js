@@ -41,15 +41,28 @@ class AdminFacade {
 
   async unlockEvaluation(payload, performedBy) {
     const QuestionEvaluationRepository = require('../repositories/QuestionEvaluationRepository');
+    const AnswerSheetRepository = require('../repositories/AnswerSheetRepository');
+    const ReviewerService = require('../services/ReviewerService');
     if (!payload) throw new Error('No payload for unlock');
 
     // unlock single evaluation by id
     if (payload.evaluationId) {
+      const ev = await QuestionEvaluationRepository.findById(payload.evaluationId);
+      if (ev) {
+        const sheet = await AnswerSheetRepository.findById(ev.sheetId);
+        if (sheet) {
+          await ReviewerService.assertOriginalMarksEditable(sheet.examId, ev.facultyId);
+        }
+      }
       return evaluationService.unlockEvaluation(payload.evaluationId, performedBy);
     }
 
     // unlock all evaluations for a sheet + faculty (sheet-level unlock)
     if (payload.sheetId && payload.facultyId) {
+      const sheet = await AnswerSheetRepository.findById(payload.sheetId);
+      if (sheet) {
+        await ReviewerService.assertOriginalMarksEditable(sheet.examId, payload.facultyId);
+      }
       const evals = await QuestionEvaluationRepository.findAll({ sheetId: payload.sheetId, facultyId: payload.facultyId, status: 'UNLOCK_REQUESTED' });
       let count = 0;
       for (const ev of evals) {
@@ -90,16 +103,22 @@ class AdminFacade {
 
   async togglePublishExam(examId, performedBy) {
     const ExamRepository = require('../repositories/ExamRepository');
+    const ReviewerService = require('../services/ReviewerService');
     const exam = await ExamRepository.findById(examId);
     if (!exam) throw new Error('Exam not found');
 
-    // Only allow publishing if teacher has submitted marks to admin
+    // Only allow publishing if teacher has submitted marks to admin and reviews are finalized
     if (!exam.isPublished && !exam.finalSubmittedToAdmin) {
       throw new Error('Cannot publish results: The faculty evaluator has not submitted final marks to Admin yet.');
     }
+    if (!exam.isPublished) {
+      await ReviewerService.assertExamReviewsFinalizedForPublishOrSubmit(exam, 'publish results');
+    }
 
     exam.isPublished = !exam.isPublished;
+    exam.evaluationStatus = exam.isPublished ? 'PUBLISHED' : (exam.finalSubmittedToAdmin ? 'SUBMITTED_TO_ADMIN' : 'EVALUATION_SUBMITTED');
     await exam.save();
+    await ReviewerService.syncAssignmentsPublishedStatus(exam._id, exam.isPublished);
     await AuditLogRepository.create({
       action: exam.isPublished ? 'PUBLISH_EXAM_RESULTS' : 'UNPUBLISH_EXAM_RESULTS',
       performedBy,
@@ -297,6 +316,10 @@ class AdminFacade {
       section: exam.section,
       examType: exam.examType
     });
+    const ReviewAssignment = require('../models/entities/reviewAssignmentModel');
+    const StudentReview = require('../models/entities/studentReviewModel');
+    await StudentReview.deleteMany({ examId });
+    await ReviewAssignment.deleteMany({ examId });
     await Exam.findByIdAndDelete(examId);
 
     await AuditLogRepository.create({
@@ -364,11 +387,21 @@ class AdminFacade {
       }
       const facultyList = Array.from(facultyMap.values());
 
+      const ReviewAssignment = require('../models/entities/reviewAssignmentModel');
+      const reviewAssigns = await ReviewAssignment.find({ examId: exam._id, status: { $ne: 'CANCELLED' } });
+
       return {
         ...exam.toObject(),
         studentCount,
         evaluatedCount,
-        facultyList
+        facultyList,
+        reviewSummary: reviewAssigns.map((ra) => ({
+          assignmentId: ra._id,
+          status: ra.status,
+          selectedStudentCount: ra.selectedStudentCount,
+          eligibleStudentCount: ra.eligibleStudentCount,
+          reviewDeadline: ra.reviewDeadline || exam.reviewDeadline || null
+        }))
       };
     }));
 
@@ -377,25 +410,44 @@ class AdminFacade {
 
   async bulkPublishExams(examIds, isPublished, performedBy) {
     const Exam = require('../models/entities/examModel');
+    const ReviewerService = require('../services/ReviewerService');
     if (!Array.isArray(examIds) || examIds.length === 0) {
       throw new Error('No exam IDs provided for bulk action');
     }
 
-    const filter = { _id: { $in: examIds } };
-    if (isPublished) {
-      filter.finalSubmittedToAdmin = true;
+    const exams = await Exam.find({ _id: { $in: examIds } });
+    let modifiedCount = 0;
+
+    for (const exam of exams || []) {
+      if (isPublished) {
+        if (!exam.finalSubmittedToAdmin) {
+          continue;
+        }
+        await ReviewerService.assertExamReviewsFinalizedForPublishOrSubmit(exam, 'bulk publish results');
+        if (!exam.isPublished) {
+          exam.isPublished = true;
+          exam.evaluationStatus = 'PUBLISHED';
+          await exam.save();
+          modifiedCount += 1;
+        }
+        await ReviewerService.syncAssignmentsPublishedStatus(exam._id, true);
+      } else {
+        if (exam.isPublished) {
+          exam.isPublished = false;
+          exam.evaluationStatus = exam.finalSubmittedToAdmin ? 'SUBMITTED_TO_ADMIN' : 'EVALUATION_SUBMITTED';
+          await exam.save();
+          modifiedCount += 1;
+        }
+        await ReviewerService.syncAssignmentsPublishedStatus(exam._id, false);
+      }
     }
 
-    const updateResult = await Exam.updateMany(
-      filter,
-      { $set: { isPublished } }
-    );
     await AuditLogRepository.create({
       action: isPublished ? 'BULK_PUBLISH_EXAMS' : 'BULK_UNPUBLISH_EXAMS',
       performedBy,
-      details: `${isPublished ? 'Published' : 'Unpublished'} ${updateResult.modifiedCount} exams`
+      details: `${isPublished ? 'Published' : 'Unpublished'} ${modifiedCount} exams`
     });
-    return { success: true, count: updateResult.modifiedCount };
+    return { success: true, count: modifiedCount };
   }
 
   async bulkDeleteExams(examIds, performedBy) {

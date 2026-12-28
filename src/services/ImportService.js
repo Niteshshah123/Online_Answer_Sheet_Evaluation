@@ -12,12 +12,219 @@ const QuestionEvaluationRepository = require('../repositories/QuestionEvaluation
 const EqualDistributionStrategy = require('../strategies/distribution/EqualDistributionStrategy');
 const dashboardObserver = require('../observers/DashboardObserver');
 const auditObserver = require('../observers/AuditObserver');
-const dashboardService = require('./DashboardService');
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function normalizeEmail(email) {
+  return String(email || '').trim().toLowerCase();
+}
+
+function normalizeName(name) {
+  return String(name || '').trim().replace(/\s+/g, ' ');
+}
+
+function splitList(val) {
+  return String(val || '')
+    .split(/[,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
 
 class ImportService {
   constructor() {
     this.excelAdapter = new PoiExcelAdapter();
     this.equalStrategy = new EqualDistributionStrategy();
+  }
+
+  validateRowStructureAndConsistency(rows) {
+    if (!Array.isArray(rows) || rows.length === 0) {
+      throw new AppError('No data rows provided for import', 400);
+    }
+
+    const anyReviewerEnabled = rows.some((r) => {
+      if (r && 'hasReviewerColumns' in r) {
+        return (
+          Boolean(r.hasReviewerColumns) ||
+          Boolean(String(r.reviewerName || '').trim()) ||
+          Boolean(String(r.reviewerEmail || '').trim())
+        );
+      }
+      return (
+        'reviewerName' in (r || {}) ||
+        'reviewerEmail' in (r || {}) ||
+        Boolean(String(r?.reviewerName || '').trim()) ||
+        Boolean(String(r?.reviewerEmail || '').trim())
+      );
+    });
+
+    const seenStudentExams = new Set();
+    const groupReviewerMap = new Map();
+    const emailNameMap = new Map();
+
+    rows.forEach((row, idx) => {
+      const rowNum = idx + 2;
+      const regNo = String(row.registrationNumber || '').trim();
+      const studentName = String(row.studentName || '').trim();
+      const course = String(row.course || '').trim();
+      const subject = String(row.subject || '').trim();
+      const semester = String(row.semester || '').trim();
+      const section = String(row.section || '').trim();
+      const examType = String(row.examType || '').trim();
+      const rowLabel = regNo || studentName || `Row ${rowNum}`;
+
+      if (!regNo || !course || !subject || !semester || !section || !examType) {
+        throw new AppError(
+          `Row ${rowNum} (${rowLabel}): Missing required student or exam fields (registrationNumber, course, subject, semester, section, examType).`,
+          400
+        );
+      }
+
+      const studentExamKey = `${regNo.toUpperCase()}|${course}|${subject}|${semester}|${section}|${examType}`;
+      if (seenStudentExams.has(studentExamKey)) {
+        throw new AppError(
+          `Duplicate student row for ${regNo} in ${course} / ${subject} (${semester} ${section} ${examType}).`,
+          400
+        );
+      }
+      seenStudentExams.add(studentExamKey);
+
+      const rawFacEmails = splitList(row.facultyEmail).map(normalizeEmail);
+      const rawFacNames = splitList(row.facultyName).map(normalizeName);
+
+      for (let i = 0; i < rawFacEmails.length; i += 1) {
+        const facEmail = rawFacEmails[i];
+        const facName = rawFacNames[i] || rawFacNames[0] || '';
+        if (!EMAIL_REGEX.test(facEmail)) {
+          throw new AppError(`Row ${rowNum} (${rowLabel}): Invalid facultyEmail "${facEmail}".`, 400);
+        }
+        if (facName) {
+          const prevFacName = emailNameMap.get(facEmail);
+          if (prevFacName && prevFacName.toLowerCase() !== facName.toLowerCase()) {
+            throw new AppError(
+              `Inconsistent name for ${facEmail} in Excel: "${prevFacName}" vs "${facName}".`,
+              400
+            );
+          }
+          emailNameMap.set(facEmail, facName);
+        }
+      }
+
+      const revName = normalizeName(row.reviewerName);
+      const revEmail = normalizeEmail(row.reviewerEmail);
+
+      if (anyReviewerEnabled || revName || revEmail) {
+        if (!revName) {
+          throw new AppError(`Row ${rowNum} (${rowLabel}): reviewerName is required.`, 400);
+        }
+        if (!revEmail) {
+          throw new AppError(`Row ${rowNum} (${rowLabel}): reviewerEmail is required.`, 400);
+        }
+        if (!EMAIL_REGEX.test(revEmail)) {
+          throw new AppError(`Row ${rowNum} (${rowLabel}): Invalid reviewerEmail "${row.reviewerEmail}".`, 400);
+        }
+        if (rawFacEmails.includes(revEmail)) {
+          throw new AppError(
+            `Row ${rowNum} (${rowLabel}): Reviewer (${revEmail}) cannot be the same as the original evaluating faculty.`,
+            400
+          );
+        }
+
+        const prevRevName = emailNameMap.get(revEmail);
+        if (prevRevName && prevRevName.toLowerCase() !== revName.toLowerCase()) {
+          throw new AppError(
+            `Inconsistent name for ${revEmail} in Excel: "${prevRevName}" vs "${revName}".`,
+            400
+          );
+        }
+        emailNameMap.set(revEmail, revName);
+
+        const academicSession = String(row.academicSession || '').trim();
+        const groupKey = `${academicSession}|${course}|${subject}|${semester}|${section}|${examType}|${[...rawFacEmails].sort().join(',')}`;
+        const existingGroupRev = groupReviewerMap.get(groupKey);
+        if (!existingGroupRev) {
+          groupReviewerMap.set(groupKey, { reviewerEmail: revEmail, reviewerName: revName });
+        } else if (
+          existingGroupRev.reviewerEmail !== revEmail ||
+          existingGroupRev.reviewerName.toLowerCase() !== revName.toLowerCase()
+        ) {
+          throw new AppError(
+            `Inconsistent reviewer details in ${course} / ${subject} (${semester} ${section} ${examType}): "${existingGroupRev.reviewerName} <${existingGroupRev.reviewerEmail}>" vs "${revName} <${revEmail}>".`,
+            400
+          );
+        }
+      }
+    });
+
+    return { emailNameMap, anyReviewerEnabled };
+  }
+
+  async validateAgainstDatabase(rows, emailNameMap) {
+    // 1. Check existing User / Faculty accounts for name conflicts or role conflicts
+    for (const [email, excelName] of emailNameMap.entries()) {
+      const existingUser = await User.findOne({ email });
+      if (existingUser) {
+        if (existingUser.role && existingUser.role !== 'FACULTY') {
+          throw new AppError(
+            `Email ${email} already belongs to a ${existingUser.role} account and cannot be used as faculty/reviewer.`,
+            400
+          );
+        }
+        const dbName = normalizeName(existingUser.name);
+        if (dbName && excelName && dbName.toLowerCase() !== excelName.toLowerCase()) {
+          throw new AppError(
+            `Name conflict for existing account ${email}: system has "${dbName}", Excel has "${excelName}". Please verify with admin.`,
+            400
+          );
+        }
+      }
+
+      const existingFaculty = await FacultyRepository.findOne({ email });
+      if (existingFaculty) {
+        const dbFacName = normalizeName(existingFaculty.name);
+        if (dbFacName && excelName && dbFacName.toLowerCase() !== excelName.toLowerCase()) {
+          throw new AppError(
+            `Name conflict for existing faculty ${email}: system has "${dbFacName}", Excel has "${excelName}". Please verify with admin.`,
+            400
+          );
+        }
+      }
+    }
+
+    // 2. Check against existing DB mappings in the same exam context (e.g., if reviewer was already an evaluator on this section/exam)
+    const checkedGroups = new Set();
+    for (const row of rows) {
+      const revEmail = normalizeEmail(row.reviewerEmail);
+      if (!revEmail) continue;
+
+      const course = String(row.course || '').trim();
+      const subject = String(row.subject || '').trim();
+      const semester = String(row.semester || '').trim();
+      const section = String(row.section || '').trim();
+      const examType = String(row.examType || '').trim();
+      const key = `${course}|${subject}|${semester}|${section}|${examType}|${revEmail}`;
+      if (checkedGroups.has(key)) continue;
+      checkedGroups.add(key);
+
+      const revFaculty = await FacultyRepository.findOne({ email: revEmail });
+      if (!revFaculty) continue;
+
+      const existingMappings = await FacultyMappingRepository.findByExamContext(
+        course,
+        subject,
+        semester,
+        section,
+        examType
+      );
+      const isAlreadyEvaluator = (existingMappings || []).some(
+        (m) => m.facultyId && String(m.facultyId) === String(revFaculty._id)
+      );
+      if (isAlreadyEvaluator) {
+        throw new AppError(
+          `Reviewer (${revEmail}) is already assigned as an evaluating faculty for ${course} / ${subject} (${semester} ${section} ${examType}).`,
+          400
+        );
+      }
+    }
   }
 
   async parseExcel(fileBuffer) {
@@ -28,13 +235,13 @@ class ImportService {
     if (!rows || rows.length === 0) {
       throw new AppError('Excel file is empty or contains no readable data', 400);
     }
+    this.validateRowStructureAndConsistency(rows);
     return rows;
   }
 
   async importRows(rows) {
-    if (!Array.isArray(rows) || rows.length === 0) {
-      throw new AppError('No data rows provided for import', 400);
-    }
+    const { emailNameMap } = this.validateRowStructureAndConsistency(rows);
+    await this.validateAgainstDatabase(rows, emailNameMap);
 
     const touchedExams = new Map();
 
@@ -44,7 +251,8 @@ class ImportService {
       if (exam && exam._id) {
         touchedExams.set(String(exam._id), exam);
       }
-      const faculty = await this.ensureFacultyForRow(row, exam);
+      const reviewer = await this.ensureReviewerAccount(row);
+      const faculty = await this.ensureFacultyForRow(row, exam, reviewer);
       if (faculty && !exam.courseInChargeFacultyId) {
         exam.courseInChargeFacultyId = faculty._id;
         await exam.save();
@@ -64,6 +272,7 @@ class ImportService {
     for (const exam of touchedExams.values()) {
       await this.ensureAllocationsForExam(exam);
       await this.ensureEvaluationsForExam(exam);
+      await this.ensureReviewAssignmentsForExam(exam);
     }
 
     await dashboardObserver.onImportCompleted();
@@ -75,6 +284,42 @@ class ImportService {
   async importFromExcel(fileBuffer) {
     const rows = await this.parseExcel(fileBuffer);
     return this.importRows(rows);
+  }
+
+  async ensureFacultyAccount(facultyName, facultyEmail) {
+    const cleanName = normalizeName(facultyName);
+    const cleanEmail = normalizeEmail(facultyEmail);
+    if (!cleanName || !cleanEmail) return null;
+
+    let user = await User.findOne({ email: cleanEmail });
+    if (!user) {
+      const pass = 'faculty123';
+      const hashedPassword = await bcrypt.hash(pass, 10);
+      user = await User.create({
+        role: 'FACULTY',
+        email: cleanEmail,
+        password: hashedPassword,
+        name: cleanName
+      });
+    }
+
+    let faculty = await FacultyRepository.findOne({ email: cleanEmail });
+    if (!faculty) {
+      faculty = await FacultyRepository.create({
+        userId: user._id,
+        name: cleanName,
+        email: cleanEmail
+      });
+    }
+
+    return faculty;
+  }
+
+  async ensureReviewerAccount(row) {
+    const revName = normalizeName(row.reviewerName);
+    const revEmail = normalizeEmail(row.reviewerEmail);
+    if (!revName || !revEmail) return null;
+    return this.ensureFacultyAccount(revName, revEmail);
   }
 
   async ensureStudent(row) {
@@ -151,7 +396,9 @@ class ImportService {
       const examTypeLower = String(row.examType || '').toLowerCase();
       const defaultConvertedScale = (examTypeLower.includes('mid') || examTypeLower.includes('internal')) ? 20 : 30;
 
+      const session = String(row.academicSession || '').trim();
       exam = await ExamRepository.create({
+        academicSession: session,
         course: row.course,
         subject: row.subject,
         semester: row.semester,
@@ -163,6 +410,7 @@ class ImportService {
         answerKeyUrl: keyPdf
       });
     } else {
+      if (row.academicSession && !exam.academicSession) exam.academicSession = String(row.academicSession).trim();
       if (keyPdf && !exam.answerKeyUrl) exam.answerKeyUrl = keyPdf;
       if (paperPdf && !exam.questionPaperUrl) exam.questionPaperUrl = paperPdf;
       await exam.save();
@@ -171,15 +419,9 @@ class ImportService {
     return exam;
   }
 
-  async ensureFacultyForRow(row, exam) {
-    const rawNames = String(row.facultyName || '')
-      .split(/[,;]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const rawEmails = String(row.facultyEmail || '')
-      .split(/[,;]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
+  async ensureFacultyForRow(row, exam, reviewer = null) {
+    const rawNames = splitList(row.facultyName);
+    const rawEmails = splitList(row.facultyEmail).map(normalizeEmail);
 
     if (rawEmails.length === 0) {
       return null;
@@ -192,26 +434,8 @@ class ImportService {
       const facultyName = rawNames[i] || rawNames[0] || facultyEmail.split('@')[0];
       if (!facultyName || !facultyEmail) continue;
 
-      let user = await User.findOne({ email: facultyEmail });
-      if (!user) {
-        const pass = 'faculty123';
-        const hashedPassword = await bcrypt.hash(pass, 10);
-        user = await User.create({
-          role: 'FACULTY',
-          email: facultyEmail,
-          password: hashedPassword,
-          name: facultyName
-        });
-      }
-
-      let faculty = await FacultyRepository.findOne({ email: facultyEmail });
-      if (!faculty) {
-        faculty = await FacultyRepository.create({
-          userId: user._id,
-          name: facultyName,
-          email: facultyEmail
-        });
-      }
+      const faculty = await this.ensureFacultyAccount(facultyName, facultyEmail);
+      if (!faculty) continue;
 
       const existingMapping = await FacultyMappingRepository.findOne({
         course: exam.course,
@@ -224,13 +448,29 @@ class ImportService {
 
       if (!existingMapping) {
         await FacultyMappingRepository.create({
+          academicSession: exam.academicSession || String(row.academicSession || '').trim(),
           course: exam.course,
           subject: exam.subject,
           semester: exam.semester,
           section: exam.section,
           examType: exam.examType,
-          facultyId: faculty._id
+          facultyId: faculty._id,
+          reviewerId: reviewer ? reviewer._id : null,
+          examId: exam._id
         });
+      } else {
+        let dirty = false;
+        if (reviewer && (!existingMapping.reviewerId || String(existingMapping.reviewerId) !== String(reviewer._id))) {
+          existingMapping.reviewerId = reviewer._id;
+          dirty = true;
+        }
+        if (!existingMapping.examId && exam._id) {
+          existingMapping.examId = exam._id;
+          dirty = true;
+        }
+        if (dirty && typeof existingMapping.save === 'function') {
+          await existingMapping.save();
+        }
       }
 
       if (!firstFaculty) {
@@ -363,6 +603,63 @@ class ImportService {
             await existing.save();
           }
         }
+      }
+    }
+  }
+
+  async ensureReviewAssignmentsForExam(exam) {
+    if (!exam || !exam._id) return;
+    const ReviewAssignment = require('../models/entities/reviewAssignmentModel');
+
+    const mappings = await FacultyMappingRepository.findByExamContext(
+      exam.course,
+      exam.subject,
+      exam.semester,
+      exam.section,
+      exam.examType
+    );
+
+    const answerSheets = await AnswerSheetRepository.findAll({ examId: exam._id });
+    const eligibleCount = (answerSheets || []).length;
+
+    for (const mapping of mappings || []) {
+      if (!mapping || !mapping.facultyId || !mapping.reviewerId) continue;
+
+      const existing = await ReviewAssignment.findOne({
+        examId: exam._id,
+        originalFacultyId: mapping.facultyId
+      });
+
+      if (!existing) {
+        try {
+          await ReviewAssignment.create({
+            examId: exam._id,
+            academicSession: exam.academicSession || mapping.academicSession || '',
+            course: exam.course,
+            subject: exam.subject,
+            semester: String(exam.semester),
+            section: exam.section,
+            examType: exam.examType,
+            originalFacultyId: mapping.facultyId,
+            reviewerId: mapping.reviewerId,
+            reviewPercentage: 20,
+            eligibleStudentCount: eligibleCount,
+            selectedStudentCount: 0,
+            selectedStudentIds: [],
+            selectedSheetIds: [],
+            reviewDeadline: exam.reviewDeadline || null,
+            status: 'EVALUATION_IN_PROGRESS'
+          });
+        } catch (err) {
+          if (!(err && (err.code === 11000 || String(err.message || '').includes('E11000')))) {
+            throw err;
+          }
+        }
+      } else if (existing.status === 'EVALUATION_IN_PROGRESS' && !existing.selectedAt) {
+        existing.eligibleStudentCount = eligibleCount;
+        if (!existing.reviewerId) existing.reviewerId = mapping.reviewerId;
+        existing.updatedAt = new Date();
+        if (typeof existing.save === 'function') await existing.save();
       }
     }
   }

@@ -206,7 +206,7 @@ export default function FacultyDashboardPage() {
               fontSize: '1.9rem', fontWeight: 900, color: 'var(--text-primary)',
               margin: '0 0 6px 0', letterSpacing: '-0.02em', display: 'flex', alignItems: 'center', gap: '8px'
             }}>
-              {dashboard.facultyName || 'Dr. Anita maam'} <span role="img" aria-label="wave">👋</span>
+              {dashboard.facultyName || 'Faculty'}
             </h1>
             <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)', margin: 0 }}>
               Here's your evaluation progress for the ongoing semester.
@@ -255,9 +255,9 @@ export default function FacultyDashboardPage() {
               width: '38px', height: '38px', borderRadius: '50%',
               background: 'var(--warning)', color: '#fff',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: '1.2rem', flexShrink: 0
+              fontSize: '0.95rem', fontWeight: 800, flexShrink: 0
             }}>
-              ✋
+              Q
             </div>
             <div>
               <div style={{ fontWeight: 800, fontSize: '0.92rem', color: 'var(--warning)' }}>

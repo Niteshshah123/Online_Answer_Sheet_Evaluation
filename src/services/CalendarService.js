@@ -189,7 +189,7 @@ class CalendarService {
         const examSuffix = exam ? ` (${exam.course} / ${exam.subject} - Sec ${exam.section})` : '';
         await NotificationService.createNotification({
           userId: targetUserId,
-          title: `📅 New Evaluation Deadline: ${cleanTitle}`,
+          title: `New Evaluation Deadline: ${cleanTitle}`,
           message: `Due on ${formatDueLabel(dateKey, cleanTime)}${examSuffix}.`,
           type: 'DEADLINE_REMINDER',
           link: '/faculty/assignments',

@@ -113,13 +113,13 @@ function activityColor(action = '') {
 /* ── Helper: activity icon ── */
 function activityIcon(action = '') {
   const a = action.toUpperCase();
-  if (a.includes('SUBMIT') || a.includes('LOCK') || a.includes('COMPLETE')) return '✓';
-  if (a.includes('IMPORT') || a.includes('SEED')) return '⬆';
-  if (a.includes('UNLOCK')) return '🔓';
-  if (a.includes('PUBLISH')) return '📋';
-  if (a.includes('CREATE')) return '👤';
-  if (a.includes('REJECT') || a.includes('DELETE')) return '✕';
-  return '●';
+  if (a.includes('SUBMIT') || a.includes('LOCK') || a.includes('COMPLETE')) return 'S';
+  if (a.includes('IMPORT') || a.includes('SEED')) return 'I';
+  if (a.includes('UNLOCK')) return 'U';
+  if (a.includes('PUBLISH')) return 'P';
+  if (a.includes('CREATE')) return 'C';
+  if (a.includes('REJECT') || a.includes('DELETE')) return 'D';
+  return 'A';
 }
 
 /* ── Status badge color ── */
@@ -551,21 +551,21 @@ export default function DashboardPage() {
         </div>
         <div className="adm-dash-banner-badges">
           <div className="adm-dash-banner-badge">
-            <div className="adm-dash-banner-badge-icon">🔒</div>
+            <div className="adm-dash-banner-badge-icon">SEC</div>
             <div>
               <div className="adm-dash-banner-badge-label">100%</div>
               <div className="adm-dash-banner-badge-sub">Secure & Auditable</div>
             </div>
           </div>
           <div className="adm-dash-banner-badge">
-            <div className="adm-dash-banner-badge-icon">✓</div>
+            <div className="adm-dash-banner-badge-icon">OK</div>
             <div>
               <div className="adm-dash-banner-badge-label">Trusted</div>
               <div className="adm-dash-banner-badge-sub">By Faculty & Students</div>
             </div>
           </div>
           <div className="adm-dash-banner-badge">
-            <div className="adm-dash-banner-badge-icon">⭐</div>
+            <div className="adm-dash-banner-badge-icon">QA</div>
             <div>
               <div className="adm-dash-banner-badge-label">Built for</div>
               <div className="adm-dash-banner-badge-sub">Academic Excellence</div>

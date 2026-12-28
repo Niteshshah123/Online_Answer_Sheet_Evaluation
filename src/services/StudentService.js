@@ -26,19 +26,30 @@ function buildReportSummary(evaluations, questionWeightage = []) {
       fullMarks += Number(maxMark);
     }
 
-    if (evaluation.marksObtained != null) {
-      marksObtained += Number(evaluation.marksObtained);
+    const effectiveMark =
+      evaluation.finalMarksObtained !== null && evaluation.finalMarksObtained !== undefined
+        ? evaluation.finalMarksObtained
+        : evaluation.marksObtained;
+
+    if (effectiveMark != null) {
+      marksObtained += Number(effectiveMark);
     }
 
     rows.push({
       questionNumber: evaluation.questionNumber,
       maxMark,
-      marksObtained: evaluation.marksObtained ?? null,
+      marksObtained: effectiveMark ?? null,
+      originalMarksObtained: evaluation.marksObtained ?? null,
+      reviewerMarksObtained: evaluation.reviewerMarksObtained ?? null,
+      finalMarksObtained: effectiveMark ?? null,
+      isReviewed: evaluation.reviewerMarksObtained !== null && evaluation.reviewerMarksObtained !== undefined,
       review: evaluation.review || '',
       facultyName: evaluation.facultyName || '',
       status: evaluation.status || 'PENDING'
     });
   });
+
+  marksObtained = Math.round(marksObtained * 100) / 100;
 
   return { fullMarks, marksObtained, evaluations: rows };
 }

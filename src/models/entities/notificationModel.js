@@ -6,7 +6,16 @@ const notificationSchema = new mongoose.Schema({
   message: { type: String, required: true },
   type: {
     type: String,
-    enum: ['DOUBT_RAISED', 'DOUBT_REPLIED', 'DOUBT_FOLLOWUP', 'RESULT_PUBLISHED', 'DEADLINE_REMINDER', 'SYSTEM'],
+    enum: [
+      'DOUBT_RAISED',
+      'DOUBT_REPLIED',
+      'DOUBT_FOLLOWUP',
+      'RESULT_PUBLISHED',
+      'DEADLINE_REMINDER',
+      'REVIEW_ASSIGNED',
+      'REVIEW_COMPLETED',
+      'SYSTEM'
+    ],
     default: 'SYSTEM'
   },
   link: { type: String, default: '' },
