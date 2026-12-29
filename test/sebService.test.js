@@ -62,7 +62,12 @@ test('generateSebPlistXml hashes quit/admin passwords and includes lockdown sett
   assert.ok(settings.prohibitedProcesses.some((p) => p.executable === 'chrome.exe'));
   assert.equal(configKey.length, 64);
 
-  const relaxed = generateSebPlistXml({ allowRemotingHost: true, allowChrome: true });
+  const relaxed = generateSebPlistXml({
+    allowRemotingHost: true,
+    allowChrome: true,
+    allowEdge: true,
+    allowTeamViewerService: true
+  });
   const remotingEntry = relaxed.settings.prohibitedProcesses.find((p) => p.executable === 'remoting_host.exe');
   assert.ok(remotingEntry, 'Expected remoting_host.exe override entry when allowRemotingHost=true');
   assert.equal(remotingEntry.active, false);
@@ -71,6 +76,14 @@ test('generateSebPlistXml hashes quit/admin passwords and includes lockdown sett
   const chromeEntries = relaxed.settings.prohibitedProcesses.filter((p) => p.executable === 'chrome.exe');
   assert.equal(chromeEntries.length, 1);
   assert.equal(chromeEntries[0].active, false);
+
+  const edgeEntries = relaxed.settings.prohibitedProcesses.filter((p) => p.executable === 'msedge.exe');
+  assert.equal(edgeEntries.length, 1);
+  assert.equal(edgeEntries[0].active, false);
+
+  const tvServiceEntry = relaxed.settings.prohibitedProcesses.find((p) => p.executable === 'TeamViewer_Service.exe');
+  assert.ok(tvServiceEntry);
+  assert.equal(tvServiceEntry.active, false);
 });
 
 test('verifyUrlKeyHash validates exact URL + hex key hash and strips fragments', () => {

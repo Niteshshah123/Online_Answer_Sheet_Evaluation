@@ -3,21 +3,73 @@ const CalendarTask = require('../models/entities/calendarTaskModel');
 const User = require('../models/entities/userModel');
 const FacultyRepository = require('../repositories/FacultyRepository');
 const ExamRepository = require('../repositories/ExamRepository');
+const AnswerSheetRepository = require('../repositories/AnswerSheetRepository');
 const QuestionAllocationRepository = require('../repositories/QuestionAllocationRepository');
+const QuestionEvaluationRepository = require('../repositories/QuestionEvaluationRepository');
 const FacultyMappingRepository = require('../repositories/FacultyMappingRepository');
 const NotificationService = require('./NotificationService');
 const EmailService = require('./EmailService');
+const {
+  buildDueDate,
+  getDefaultDeadlineTime,
+  getDefaultReminderMinutesBefore,
+  getDefaultTimezoneOffset
+} = require('../utils/deadlineDate');
 
-function parseDateTime(dateKey, dueTime = '17:00') {
+const MAX_EMAIL_RETRIES = 5;
+
+function getTimezoneOffsetMinutes() {
+  const offsetStr = getDefaultTimezoneOffset();
+  const sign = offsetStr[0] === '-' ? -1 : 1;
+  return sign * (Number(offsetStr.slice(1, 3)) * 60 + Number(offsetStr.slice(4, 6)));
+}
+
+function toOffsetDateAndTime(dateObj) {
+  const shifted = new Date(new Date(dateObj).getTime() + getTimezoneOffsetMinutes() * 60 * 1000);
+  const dateKey = `${String(shifted.getUTCFullYear()).padStart(4, '0')}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}-${String(shifted.getUTCDate()).padStart(2, '0')}`;
+  const dueTime = `${String(shifted.getUTCHours()).padStart(2, '0')}:${String(shifted.getUTCMinutes()).padStart(2, '0')}`;
+  return { dateKey, dueTime };
+}
+
+function parseDateTime(dateKey, dueTime = getDefaultDeadlineTime()) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateKey || ''))) {
     throw new AppError('Invalid dateKey format (expected YYYY-MM-DD)', 400);
   }
-  const cleanTime = /^\d{2}:\d{2}$/.test(String(dueTime || '')) ? dueTime : '17:00';
-  const dt = new Date(`${dateKey}T${cleanTime}:00`);
-  if (Number.isNaN(dt.getTime())) {
-    throw new AppError('Invalid due date/time', 400);
+  return buildDueDate(dateKey, dueTime);
+}
+
+function getRelativeDueLabel(dateKey, dueAt, now = new Date()) {
+  const targetMs = dueAt ? new Date(dueAt).getTime() : NaN;
+  if (!Number.isNaN(targetMs)) {
+    const diffMs = targetMs - now.getTime();
+    const absMins = Math.round(Math.abs(diffMs) / 60000);
+    if (diffMs < 0) {
+      if (absMins < 60) return `${Math.max(1, absMins)} minute(s) overdue`;
+      if (absMins < 24 * 60) return `${Math.round(absMins / 60)} hour(s) overdue`;
+      return `${Math.max(1, Math.round(absMins / (24 * 60)))} day(s) overdue`;
+    }
+    if (absMins < 60) {
+      return `in ${Math.max(1, absMins)} minute(s)`;
+    }
+    if (absMins < 12 * 60) {
+      return `in ${Math.round(absMins / 60)} hour(s)`;
+    }
   }
-  return { dueAt: dt, cleanTime };
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateKey || ''))) {
+    return dateKey;
+  }
+  const localNow = new Date(now.getTime() + getTimezoneOffsetMinutes() * 60 * 1000);
+  const todayUtcMs = Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth(), localNow.getUTCDate());
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dueUtcMs = Date.UTC(y, m - 1, d);
+  const diffDays = Math.round((dueUtcMs - todayUtcMs) / (24 * 60 * 60 * 1000));
+
+  if (diffDays === 2) return 'day after tomorrow';
+  if (diffDays === 1) return 'tomorrow';
+  if (diffDays === 0) return 'today';
+  if (diffDays < 0) return `${Math.abs(diffDays)} day(s) overdue`;
+  return `in ${diffDays} days`;
 }
 
 function computeRemindAt(dueAt, reminderMinutesBefore) {
@@ -247,49 +299,292 @@ class CalendarService {
     return { success: true };
   }
 
-  async dispatchReminderForTask(task) {
+  async getFacultyPendingSheetStats(user, exam, dateKey = '') {
+    if (!exam || !user) return null;
+    if (exam.finalSubmittedToAdmin) {
+      return { totalSheets: 0, pendingSheets: 0 };
+    }
+
+    const faculty =
+      (await FacultyRepository.findByUserId(user._id)) ||
+      (await FacultyRepository.findByEmail(user.email));
+    if (!faculty) return null;
+
+    const sheets = await AnswerSheetRepository.findAll({ examId: exam._id });
+    if (!sheets || sheets.length === 0) {
+      return { totalSheets: 0, pendingSheets: 0 };
+    }
+
+    const scopedSheets =
+      dateKey && sheets.some((s) => s.deadlineDateKey)
+        ? sheets.filter((s) => !s.deadlineDateKey || s.deadlineDateKey === dateKey)
+        : sheets;
+
+    const targetSheets = scopedSheets.length > 0 ? scopedSheets : sheets;
+    const sheetIds = targetSheets.map((s) => s._id);
+    const evals = await QuestionEvaluationRepository.findAll({
+      sheetId: { $in: sheetIds },
+      facultyId: faculty._id
+    });
+
+    if (!evals || evals.length === 0) {
+      return { totalSheets: 0, pendingSheets: 0 };
+    }
+
+    const bySheet = new Map();
+    for (const ev of evals) {
+      const sid = String(ev.sheetId);
+      if (!bySheet.has(sid)) bySheet.set(sid, []);
+      bySheet.get(sid).push(ev);
+    }
+
+    let pendingSheets = 0;
+    for (const sheetEvals of bySheet.values()) {
+      const sheetCompleted = sheetEvals.every(
+        (ev) =>
+          ev.marksObtained !== null &&
+          ev.marksObtained !== undefined &&
+          ev.marksObtained !== '' &&
+          ['COMPLETED', 'SUBMITTED', 'LOCKED'].includes(ev.status)
+      );
+      if (!sheetCompleted) {
+        pendingSheets += 1;
+      }
+    }
+
+    return {
+      totalSheets: bySheet.size,
+      pendingSheets
+    };
+  }
+
+  async syncImportedExamDeadlines(exams = []) {
+    if (!Array.isArray(exams) || exams.length === 0) {
+      return { synced: 0 };
+    }
+
+    const adminUser = await User.findOne({ role: 'ADMIN' });
+    const reminderMins = getDefaultReminderMinutesBefore();
+    let synced = 0;
+
+    for (const exam of exams) {
+      if (!exam || !exam._id || exam.finalSubmittedToAdmin) continue;
+
+      const sheets = await AnswerSheetRepository.findAll({ examId: exam._id });
+      const uniqueTargets = new Map(); // key `${dateKey}|${dueTime}` -> { dateKey, dueTime, dueAt }
+      for (const s of sheets) {
+        if (s.deadline) {
+          const { dateKey, dueTime } = toOffsetDateAndTime(s.deadline);
+          uniqueTargets.set(`${dateKey}|${dueTime}`, { dateKey, dueTime, dueAt: new Date(s.deadline) });
+        }
+      }
+      if (uniqueTargets.size === 0 && exam.evaluationDeadline) {
+        const { dateKey, dueTime } = toOffsetDateAndTime(exam.evaluationDeadline);
+        uniqueTargets.set(`${dateKey}|${dueTime}`, {
+          dateKey,
+          dueTime,
+          dueAt: new Date(exam.evaluationDeadline)
+        });
+      }
+      if (uniqueTargets.size === 0) continue;
+
+      const allocs = await QuestionAllocationRepository.findByExam(exam._id);
+      const mappings = await FacultyMappingRepository.findByExamContext(
+        exam.course,
+        exam.subject,
+        exam.semester,
+        exam.section,
+        exam.examType
+      );
+      const facultyIds = Array.from(
+        new Set([
+          ...allocs.map((a) => String(a.facultyId)),
+          ...mappings.map((m) => String(m.facultyId)),
+          ...(exam.courseInChargeFacultyId ? [String(exam.courseInChargeFacultyId)] : [])
+        ].filter(Boolean))
+      );
+
+      const title = `Evaluate ${exam.course} / ${exam.subject} (Sem ${exam.semester} Sec ${exam.section} · ${exam.examType})`;
+
+      for (const facId of facultyIds) {
+        const fac = await FacultyRepository.findById(facId);
+        if (!fac || !fac.userId) continue;
+
+        for (const target of uniqueTargets.values()) {
+          const { dateKey, dueTime, dueAt } = target;
+          const remindAt = computeRemindAt(dueAt, reminderMins);
+
+          const existing = await CalendarTask.findOne({
+            userId: fac.userId,
+            examId: exam._id,
+            source: 'EXCEL_IMPORT'
+          });
+
+          if (!existing) {
+            await CalendarTask.create({
+              userId: fac.userId,
+              createdBy: adminUser ? adminUser._id : fac.userId,
+              title,
+              dateKey,
+              dueTime,
+              dueAt,
+              remindAt,
+              reminderMinutesBefore: reminderMins,
+              examId: exam._id,
+              source: 'EXCEL_IMPORT',
+              isDeadline: true,
+              done: false,
+              reminderSent: false,
+              inAppSent: false,
+              emailSent: false,
+              emailRetryCount: 0
+            });
+            synced += 1;
+          } else if (
+            existing.dateKey !== dateKey ||
+            existing.dueTime !== dueTime ||
+            existing.reminderMinutesBefore !== reminderMins
+          ) {
+            existing.title = title;
+            existing.dateKey = dateKey;
+            existing.dueTime = dueTime;
+            existing.dueAt = dueAt;
+            existing.remindAt = remindAt;
+            existing.reminderMinutesBefore = reminderMins;
+            existing.done = false;
+            existing.reminderSent = false;
+            existing.inAppSent = false;
+            existing.emailSent = false;
+            existing.emailRetryCount = 0;
+            existing.lastEmailError = '';
+            existing.nextEmailRetryAt = null;
+            await existing.save();
+            synced += 1;
+          }
+        }
+      }
+    }
+
+    await this.processDueReminders();
+    return { synced };
+  }
+
+  async dispatchReminderForTask(task, now = new Date()) {
     const user = await User.findById(task.userId);
     if (!user) {
       task.reminderSent = true;
-      task.reminderSentAt = new Date();
+      task.reminderSentAt = now;
+      task.processingStartedAt = null;
       await task.save();
       return { notificationSent: false, emailSent: false, emailReason: 'USER_NOT_FOUND' };
     }
 
+    let exam = null;
     let examLabel = '';
+    let pendingStats = null;
     if (task.examId) {
-      const exam = await ExamRepository.findById(task.examId);
+      exam = await ExamRepository.findById(task.examId);
       if (exam) {
-        examLabel = ` (${exam.course} / ${exam.subject} · ${exam.semester} ${exam.section})`;
+        examLabel = ` (${exam.course} / ${exam.subject} · Sem ${exam.semester} Sec ${exam.section} · ${exam.examType})`;
+        if (user.role === 'FACULTY') {
+          pendingStats = await this.getFacultyPendingSheetStats(user, exam, task.dateKey);
+          if (pendingStats && pendingStats.pendingSheets === 0) {
+            task.done = true;
+            task.reminderSent = true;
+            task.reminderSentAt = now;
+            task.processingStartedAt = null;
+            await task.save();
+            return { notificationSent: false, emailSent: false, skippedCompleted: true };
+          }
+        }
       }
     }
 
+    const timingLabel = getRelativeDueLabel(task.dateKey, task.dueAt, now);
+    const pendingLine =
+      pendingStats && pendingStats.totalSheets > 0
+        ? `You still have ${pendingStats.pendingSheets} out of ${pendingStats.totalSheets} assigned answer sheet(s) pending evaluation.`
+        : 'Please complete your pending evaluation before the deadline.';
+
     const link = user.role === 'FACULTY' ? '/faculty/assignments' : '/exams';
-    await NotificationService.createNotification({
-      userId: user._id,
-      title: `⏰ Deadline Reminder: ${task.title}`,
-      message: `Due on ${formatDueLabel(task.dateKey, task.dueTime)}${examLabel}. Please complete your pending task.`,
-      type: 'DEADLINE_REMINDER',
-      link,
-      referenceId: task._id
-    });
+    let notificationSent = false;
+
+    if (!task.inAppSent) {
+      await NotificationService.createNotification({
+        userId: user._id,
+        title: `Deadline Reminder (${timingLabel}): ${exam ? `${exam.subject} Sec ${exam.section}` : task.title}`,
+        message: `Due ${timingLabel} (${formatDueLabel(task.dateKey, task.dueTime)})${examLabel}. ${pendingLine}`,
+        type: 'DEADLINE_REMINDER',
+        link,
+        referenceId: task._id
+      });
+      task.inAppSent = true;
+      notificationSent = true;
+    }
+
+    const subjectPendingTag =
+      pendingStats && pendingStats.pendingSheets > 0
+        ? ` - ${pendingStats.pendingSheets} Sheet(s) Pending`
+        : '';
 
     const mailRes = await EmailService.sendMail({
       to: user.email,
-      subject: `⏰ Reminder: ${task.title} (Due ${formatDueLabel(task.dateKey, task.dueTime)})`,
-      text: `Hello ${user.name || 'User'},\n\nThis is a reminder for your upcoming task/deadline:\n- Task: ${task.title}${examLabel}\n- Due: ${formatDueLabel(task.dateKey, task.dueTime)}\n\nPlease complete it on time.\n`,
-      html: `<p>Hello ${user.name || 'User'},</p><p>This is a reminder for your upcoming task/deadline:</p><ul><li><strong>Task:</strong> ${task.title}${examLabel}</li><li><strong>Due:</strong> ${formatDueLabel(task.dateKey, task.dueTime)}</li></ul><p>Please complete it on time.</p>`
+      subject: `Evaluation Deadline Reminder (${timingLabel}): ${exam ? `${exam.subject} Sec ${exam.section}` : task.title}${subjectPendingTag}`,
+      text:
+        `Hello ${user.name || 'Faculty'},\n\n` +
+        `This is a reminder that your paper evaluation deadline is ${timingLabel} (${formatDueLabel(task.dateKey, task.dueTime)}).\n` +
+        `- Task: ${task.title}${examLabel}\n` +
+        (pendingStats && pendingStats.totalSheets > 0
+          ? `- Pending Papers: ${pendingStats.pendingSheets} of ${pendingStats.totalSheets} assigned answer sheet(s)\n`
+          : '') +
+        `\n${pendingLine}\nPlease complete evaluation inside Safe Exam Browser before the deadline.\n`,
+      html:
+        `<p>Hello ${user.name || 'Faculty'},</p>` +
+        `<p>This is a reminder that your paper evaluation deadline is <strong>${timingLabel} (${formatDueLabel(task.dateKey, task.dueTime)})</strong>.</p>` +
+        `<ul>` +
+        `<li><strong>Task:</strong> ${task.title}${examLabel}</li>` +
+        `<li><strong>Due:</strong> ${formatDueLabel(task.dateKey, task.dueTime)} (${timingLabel})</li>` +
+        (pendingStats && pendingStats.totalSheets > 0
+          ? `<li><strong>Pending Answer Sheets:</strong> ${pendingStats.pendingSheets} out of ${pendingStats.totalSheets} remaining</li>`
+          : '') +
+        `</ul>` +
+        `<p>${pendingLine} Please complete evaluation inside Safe Exam Browser before the deadline.</p>`
     });
 
-    task.reminderSent = true;
-    task.reminderSentAt = new Date();
-    task.emailSent = Boolean(mailRes.sent);
+    task.reminderSentAt = now;
+    task.processingStartedAt = null;
+
+    if (mailRes.sent) {
+      task.emailSent = true;
+      task.reminderSent = true;
+      task.lastEmailError = '';
+      task.nextEmailRetryAt = null;
+    } else if (mailRes.reason === 'SMTP_NOT_CONFIGURED' || mailRes.reason === 'MISSING_RECIPIENT_OR_SUBJECT') {
+      task.emailSent = false;
+      task.reminderSent = true;
+      task.lastEmailError = mailRes.reason;
+      task.nextEmailRetryAt = null;
+    } else {
+      task.emailSent = false;
+      task.emailRetryCount = (task.emailRetryCount || 0) + 1;
+      task.lastEmailError = mailRes.reason || 'SEND_ERROR';
+      if (task.emailRetryCount >= MAX_EMAIL_RETRIES) {
+        task.reminderSent = true;
+        task.nextEmailRetryAt = null;
+      } else {
+        task.reminderSent = false;
+        const backoffMins = Math.min(60, 5 * task.emailRetryCount);
+        task.nextEmailRetryAt = new Date(now.getTime() + backoffMins * 60 * 1000);
+      }
+    }
+
     await task.save();
 
     return {
-      notificationSent: true,
+      notificationSent,
       emailSent: Boolean(mailRes.sent),
-      emailReason: mailRes.reason || null
+      emailReason: mailRes.reason || null,
+      pendingStats
     };
   }
 
@@ -303,21 +598,38 @@ class CalendarService {
   }
 
   async processDueReminders(now = new Date()) {
-    const dueTasks = await CalendarTask.find({
+    const staleLockBefore = new Date(now.getTime() - 5 * 60 * 1000);
+    const eligibleFilter = {
       done: false,
       reminderSent: false,
-      remindAt: { $ne: null, $lte: now }
-    });
+      remindAt: { $ne: null, $lte: now },
+      $and: [
+        { $or: [{ nextEmailRetryAt: null }, { nextEmailRetryAt: { $lte: now } }] },
+        { $or: [{ processingStartedAt: null }, { processingStartedAt: { $lte: staleLockBefore } }] }
+      ]
+    };
 
+    let processed = 0;
     let sentCount = 0;
     let emailCount = 0;
-    for (const task of dueTasks) {
-      const res = await this.dispatchReminderForTask(task);
+    let skippedCompleted = 0;
+
+    while (true) {
+      const task = await CalendarTask.findOneAndUpdate(
+        eligibleFilter,
+        { $set: { processingStartedAt: now } },
+        { new: true }
+      );
+      if (!task) break;
+
+      processed += 1;
+      const res = await this.dispatchReminderForTask(task, now);
       if (res.notificationSent) sentCount += 1;
       if (res.emailSent) emailCount += 1;
+      if (res.skippedCompleted) skippedCompleted += 1;
     }
 
-    return { processed: dueTasks.length, sentCount, emailCount };
+    return { processed, sentCount, emailCount, skippedCompleted };
   }
 }
 

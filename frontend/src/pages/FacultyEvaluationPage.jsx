@@ -1201,14 +1201,6 @@ export default function FacultyEvaluationPage({ mode = 'evaluate' }) {
                   <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Total Exam Raw Score</span>
                   <span style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>{totals.cumulativeObtained} / {totals.fullMax}</span>
                 </div>
-                {isReviewMode && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', fontSize: '0.76rem', color: 'var(--success)', fontWeight: 700 }}>
-                    <span>Final Score (MAX((Orig+Rev)/2, Rev)):</span>
-                    <span style={{ fontSize: '0.95rem', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
-                      {(isSheetLocked && reviewMeta?.finalTotalMarks != null ? reviewMeta.finalTotalMarks : totals.finalReviewTotal)} / {totals.fullMax}
-                    </span>
-                  </div>
-                )}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', paddingBottom: '10px', borderBottom: '1px solid var(--border)', marginBottom: '10px' }}>
                   <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Convert to</span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>

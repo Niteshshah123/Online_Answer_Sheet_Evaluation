@@ -201,12 +201,6 @@ class ReviewerService {
         400
       );
     }
-    if (
-      String(reviewer._id) === String(faculty._id) ||
-      normalizeEmail(reviewer.email) === normalizeEmail(faculty.email)
-    ) {
-      throw new AppError('A faculty member cannot review an assignment they originally evaluated.', 403);
-    }
 
     const reviewerUser = reviewer.userId
       ? await User.findById(reviewer.userId)
@@ -564,7 +558,6 @@ class ReviewerService {
     for (const aId of assignmentIds) {
       const assignment = await ReviewAssignment.findById(aId);
       if (!assignment || assignment.status === 'CANCELLED') continue;
-      if (String(assignment.originalFacultyId) === String(faculty._id)) continue;
 
       const assignedReviews = reviewsByAssignment.get(aId) || [];
       if (assignedReviews.length === 0) continue; // Only show activated assignments with sampled papers
@@ -627,8 +620,8 @@ class ReviewerService {
     const assignment = await ReviewAssignment.findById(assignmentId);
     if (!assignment) throw new AppError('Review assignment not found', 404);
 
-    if (String(assignment.originalFacultyId) === String(faculty._id)) {
-      throw new AppError('Access denied: Original evaluator cannot review their own assignment.', 403);
+    if (assignment.status === 'EVALUATION_IN_PROGRESS' && !assignment.selectedAt) {
+      throw new AppError('Review assignment is not active until the evaluating faculty submits completed papers for review.', 403);
     }
 
     const myReviews = await StudentReview.find({
@@ -698,9 +691,6 @@ class ReviewerService {
 
   async assertReviewerAccess(faculty, studentReview, assignment) {
     if (!studentReview) throw new AppError('Student review not found', 404);
-    if (String(studentReview.originalFacultyId) === String(faculty._id)) {
-      throw new AppError('Access denied: Original evaluator cannot review their own answer sheet.', 403);
-    }
     if (String(studentReview.reviewerId) !== String(faculty._id)) {
       throw new AppError('Access denied: You are not the assigned reviewer for this paper.', 403);
     }
@@ -1332,10 +1322,6 @@ class ReviewerService {
       throw new AppError('Target reviewer does not have an active faculty account.', 400);
     }
 
-    if (String(newReviewer._id) === String(assignment.originalFacultyId)) {
-      throw new AppError('Cannot reassign review to the original evaluating faculty.', 400);
-    }
-
     if (String(newReviewer._id) === String(assignment.reviewerId)) {
       throw new AppError('This faculty member is already the current reviewer.', 400);
     }
@@ -1464,6 +1450,14 @@ class ReviewerService {
     }
 
     if (typeof exam.save === 'function') await exam.save();
+
+    if (parsedEval) {
+      try {
+        await require('./CalendarService').syncImportedExamDeadlines([exam]);
+      } catch (err) {
+        console.warn('[ReviewerService] Non-blocking reminder sync failed:', err.message);
+      }
+    }
 
     if (parsedRev !== undefined) {
       const assignments = await ReviewAssignment.find({ examId: exam._id, status: { $ne: 'CANCELLED' } });

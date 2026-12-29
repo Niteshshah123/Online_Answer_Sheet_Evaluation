@@ -847,7 +847,7 @@ export default function FacultyAssignmentsPage() {
                 Reviewed Papers Returned to You
               </h3>
               <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                Papers sampled and returned specifically for your original sections. Final marks follow MAX((Original + Reviewer) / 2, Reviewer).
+                Papers sampled and returned specifically for your original sections.
               </p>
             </div>
             <button type="button" className="btn btn-secondary btn-sm" onClick={loadReturnedReviews} disabled={returnedLoading}>
@@ -1502,9 +1502,6 @@ export default function FacultyAssignmentsPage() {
                                               </span>
                                               <span>
                                                 Progress: <strong>{cohort.reviewAssignment.completedReviews} / {cohort.reviewAssignment.selectedStudentCount}</strong>
-                                              </span>
-                                              <span className="badge badge-blue" style={{ fontSize: '0.66rem' }}>
-                                                {cohort.reviewAssignment.status}
                                               </span>
                                             </div>
                                           )}

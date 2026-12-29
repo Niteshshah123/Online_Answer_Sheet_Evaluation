@@ -126,9 +126,11 @@ function activityIcon(action = '') {
 function statusBadgeClass(status) {
   switch (status) {
     case 'Published': return { bg: '#f0fdf4', color: '#16a34a', border: '#bbf7d0' };
-    case 'Ready to Publish': return { bg: '#f0fdf4', color: '#16a34a', border: '#bbf7d0' };
-    case 'In Progress': return { bg: '#eff6ff', color: '#2563eb', border: '#bfdbfe' };
-    case 'Pending': return { bg: '#fffbeb', color: '#d97706', border: '#fde68a' };
+    case 'Not Published':
+    case 'Ready to Publish': return { bg: '#eff6ff', color: '#2563eb', border: '#bfdbfe' };
+    case 'Not Checked':
+    case 'Pending':
+    case 'In Progress': return { bg: '#fffbeb', color: '#d97706', border: '#fde68a' };
     case 'Not Started': return { bg: '#fef2f2', color: '#dc2626', border: '#fecaca' };
     default: return { bg: '#f9fafb', color: '#6b7280', border: '#e5e7eb' };
   }
@@ -285,10 +287,10 @@ export default function DashboardPage() {
       {/* ═══ MIDDLE ROW: Evaluation Progress + Quick Actions ═══ */}
       <div className="adm-dash-middle-row">
 
-        {/* Evaluation Progress */}
+        {/* Paper Status */}
         <div className="adm-dash-card adm-dash-eval-card">
           <div className="adm-dash-card-header">
-            <h2 style={{ margin: 0, fontSize: '0.9rem' }}>Evaluation Progress</h2>
+            <h2 style={{ margin: 0, fontSize: '0.9rem' }}>Paper Status</h2>
             <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>All Subjects</span>
           </div>
           <div className="adm-dash-eval-body">

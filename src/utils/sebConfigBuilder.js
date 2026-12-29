@@ -81,56 +81,57 @@ function buildUrlFilterRules(portalBaseUrl, apiBaseUrl) {
   return rules;
 }
 
+function makeProhibitedProcessEntry(executable, { active = true, description } = {}) {
+  return {
+    active,
+    currentUser: true,
+    description: description || `Restricted during evaluation (${executable})`,
+    executable,
+    identifier: executable,
+    originalName: executable,
+    os: 1,
+    strongKill: false,
+    user: ''
+  };
+}
+
+function readEnvFlag(name, fallback = false) {
+  const raw = process.env[name];
+  if (raw === undefined) return fallback;
+  return String(raw).toLowerCase() === 'true';
+}
+
 function buildProhibitedProcessesConfig(options = {}) {
   const allowRemotingHost =
-    options.allowRemotingHost !== undefined
-      ? Boolean(options.allowRemotingHost)
-      : String(process.env.SEB_ALLOW_REMOTING_HOST || 'false').toLowerCase() === 'true';
+    options.allowRemotingHost !== undefined ? Boolean(options.allowRemotingHost) : readEnvFlag('SEB_ALLOW_REMOTING_HOST');
   const allowChrome =
-    options.allowChrome !== undefined
-      ? Boolean(options.allowChrome)
-      : String(process.env.SEB_ALLOW_CHROME || 'false').toLowerCase() === 'true';
+    options.allowChrome !== undefined ? Boolean(options.allowChrome) : readEnvFlag('SEB_ALLOW_CHROME');
+  const allowEdge =
+    options.allowEdge !== undefined ? Boolean(options.allowEdge) : readEnvFlag('SEB_ALLOW_EDGE');
+  const allowTeamViewerService =
+    options.allowTeamViewerService !== undefined
+      ? Boolean(options.allowTeamViewerService)
+      : readEnvFlag('SEB_ALLOW_TEAMVIEWER_SERVICE');
+
+  const disabledLower = new Set();
+  if (allowChrome) disabledLower.add('chrome.exe');
+  if (allowEdge) disabledLower.add('msedge.exe');
 
   const entries = DEFAULT_PROHIBITED_PROCESSES
-    .filter((executable) => !(allowChrome && executable.toLowerCase() === 'chrome.exe'))
-    .map((executable) => ({
-      active: true,
-      currentUser: true,
-      description: `Restricted during evaluation (${executable})`,
-      executable,
-      identifier: executable,
-      originalName: executable,
-      os: 1,
-      strongKill: false,
-      user: ''
-    }));
+    .filter((executable) => !disabledLower.has(executable.toLowerCase()))
+    .map((executable) => makeProhibitedProcessEntry(executable, { active: true }));
 
-  if (allowRemotingHost) {
-    entries.push({
-      active: false,
-      currentUser: true,
-      description: 'Temporarily allow Chrome Remote Desktop Host (remoting_host.exe)',
-      executable: 'remoting_host.exe',
-      identifier: 'remoting_host.exe',
-      originalName: 'remoting_host.exe',
-      os: 1,
-      strongKill: false,
-      user: ''
-    });
-  }
+  const tempAllowed = [
+    [allowRemotingHost, 'remoting_host.exe', 'Temporarily allow Chrome Remote Desktop Host (remoting_host.exe)'],
+    [allowChrome, 'chrome.exe', 'Temporarily allow Google Chrome in background (chrome.exe)'],
+    [allowEdge, 'msedge.exe', 'Temporarily allow Microsoft Edge in background (msedge.exe)'],
+    [allowTeamViewerService, 'TeamViewer_Service.exe', 'Temporarily allow TeamViewer Service (TeamViewer_Service.exe)']
+  ];
 
-  if (allowChrome) {
-    entries.push({
-      active: false,
-      currentUser: true,
-      description: 'Temporarily allow Google Chrome in background (chrome.exe)',
-      executable: 'chrome.exe',
-      identifier: 'chrome.exe',
-      originalName: 'chrome.exe',
-      os: 1,
-      strongKill: false,
-      user: ''
-    });
+  for (const [enabled, executable, description] of tempAllowed) {
+    if (enabled) {
+      entries.push(makeProhibitedProcessEntry(executable, { active: false, description }));
+    }
   }
 
   return entries;

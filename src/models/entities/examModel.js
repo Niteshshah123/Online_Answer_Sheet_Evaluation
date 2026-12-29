@@ -26,6 +26,7 @@ const examSchema = new mongoose.Schema({
   courseInChargeFacultyId: { type: mongoose.Schema.Types.ObjectId, ref: 'Faculty', default: null },
   handedOverFacultyIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Faculty' }],
   evaluationDeadline: { type: Date, default: null },
+  deadlineDateKey: { type: String, default: '' },
   reviewDeadline: { type: Date, default: null },
   deadlineExtensionHistory: [deadlineExtensionSchema],
   evaluationStatus: {

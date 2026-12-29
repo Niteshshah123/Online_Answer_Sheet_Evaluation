@@ -1366,12 +1366,9 @@ export default function ExamsPage() {
                   {teachersList
                     .filter((t) => {
                       const em = String(t.email || '').toLowerCase();
-                      const origEm = String(reassignTarget.originalFaculty?.email || '').toLowerCase();
                       const revEm = String(reassignTarget.reviewer?.email || '').toLowerCase();
                       return (
-                        String(t._id) !== String(reassignTarget.originalFaculty?._id) &&
                         String(t._id) !== String(reassignTarget.reviewer?._id) &&
-                        (!origEm || em !== origEm) &&
                         (!revEm || em !== revEm)
                       );
                     })

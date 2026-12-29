@@ -5,7 +5,7 @@ const SCHEMA = [
   { group: 'Student',  cols: ['registrationNumber', 'studentName', 'studentEmail'] },
   { group: 'Exam',     cols: ['course', 'subject', 'semester', 'section', 'examType', 'questionMarks', 'academicSession'] },
   { group: 'Files',    cols: ['answerSheetPdfLink', 'questionPaperPdfLink', 'answerKeyPdfLink'] },
-  { group: 'Faculty',  cols: ['facultyName', 'facultyEmail'] },
+  { group: 'Faculty',  cols: ['facultyName', 'facultyEmail', 'deadline'] },
   { group: 'Reviewer', cols: ['reviewerName', 'reviewerEmail'] },
 ];
 
@@ -182,6 +182,7 @@ export default function ImportPage() {
         questionMarks: '10,10,10,10,10',
         facultyName: '',
         facultyEmail: '',
+        deadline: '',
         answerSheetPdfLink: '',
         isUploading: false
       });
@@ -214,6 +215,7 @@ export default function ImportPage() {
         questionMarks: lastRow ? lastRow.questionMarks : '10,10,10,10,10',
         facultyName: lastRow ? lastRow.facultyName : '',
         facultyEmail: lastRow ? lastRow.facultyEmail : '',
+        deadline: lastRow ? lastRow.deadline : '',
         answerSheetPdfLink: '',
         isUploading: false
       });
@@ -332,6 +334,7 @@ export default function ImportPage() {
       questionMarks: (r.questionMarks || '10,10,10,10,10').trim(),
       facultyName: (r.facultyName || '').trim(),
       facultyEmail: (r.facultyEmail || '').trim(),
+      deadline: (r.deadline || '').trim(),
       answerSheetPdfLink: r.answerSheetPdfLink.trim(),
       questionPaperPdfLink: (papers.questionPaperPdfLink || '').trim(),
       answerKeyPdfLink: (papers.answerKeyPdfLink || '').trim()
@@ -607,6 +610,7 @@ export default function ImportPage() {
                               <strong>{row.studentName}</strong> <span style={{ color: 'var(--text-muted)' }}>({row.registrationNumber})</span>
                               <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
                                 {row.course} · {row.subject} (Sem {row.semester} {row.section}) · Faculty: {row.facultyName || 'Unassigned'}
+                                {row.deadline ? ` · Due: ${row.deadline}` : ''}
                               </div>
                             </div>
                             {row.answerSheetPdfLink && (
@@ -756,6 +760,7 @@ export default function ImportPage() {
                           <th style={{ minWidth: '130px' }}>Question Marks *</th>
                           <th style={{ minWidth: '120px' }}>Faculty Name</th>
                           <th style={{ minWidth: '130px' }}>Faculty Email</th>
+                          <th style={{ minWidth: '165px' }}>Deadline (Date &amp; Time)</th>
                           <th style={{ minWidth: '160px' }}>Answer Sheet PDF *</th>
                           <th style={{ width: '40px', textAlign: 'center' }}></th>
                         </tr>
@@ -919,6 +924,17 @@ export default function ImportPage() {
                                   placeholder="Optional"
                                   value={row.facultyEmail}
                                   onChange={e => handleRowChange(row.id, 'facultyEmail', e.target.value)}
+                                />
+                              </td>
+
+                              {/* Deadline (Date & Time) */}
+                              <td>
+                                <input
+                                  type="datetime-local"
+                                  className="form-input"
+                                  style={{ padding: '5px 6px', fontSize: '0.78rem' }}
+                                  value={row.deadline || ''}
+                                  onChange={e => handleRowChange(row.id, 'deadline', e.target.value)}
                                 />
                               </td>
 

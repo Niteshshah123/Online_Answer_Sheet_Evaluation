@@ -19,7 +19,7 @@ const calendarService = require('./src/services/CalendarService');
       calendarService.processDueReminders().catch((err) => {
         console.error('[CalendarReminder] Scheduled check failed:', err.message);
       });
-    }, 60 * 1000);
+    }, 30 * 1000);
   } catch (err) {
     console.error('Server startup error:', err);
   }

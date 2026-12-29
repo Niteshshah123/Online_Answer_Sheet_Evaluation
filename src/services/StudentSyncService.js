@@ -9,70 +9,14 @@ function formatStudentEmail(rollNo) {
   return `${cleanRoll}@ch.students.amrita.edu`;
 }
 
-const DEFAULT_STUDENTS = [
-  { regNo: 'CH.SC.U4CSE23003', name: 'Rahul Sharma' },
-  { regNo: 'CH.SC.U4CSE23004', name: 'Ananya Roy' },
-  { regNo: 'CH.SC.U4CSE23005', name: 'Vikram Patel' },
-  { regNo: 'CH.SC.U4CSE23006', name: 'Priya Nair' }
-];
+const DEFAULT_STUDENTS = [];
 
 async function syncAllStudents(commonPassword = 'std123') {
   try {
     const hashedPassword = await bcrypt.hash(commonPassword, 10);
-    console.log(`[StudentSync] Syncing student accounts to @ch.students.amrita.edu with password: ${commonPassword}...`);
+    console.log(`[StudentSync] Syncing existing student accounts to @ch.students.amrita.edu with password: ${commonPassword}...`);
 
-    // 1. Ensure default known students from demo/evaluations exist
-    for (const def of DEFAULT_STUDENTS) {
-      const email = formatStudentEmail(def.regNo);
-
-      let student = await Student.findOne({
-        registrationNumber: new RegExp(`^${def.regNo}$`, 'i')
-      });
-
-      let user = null;
-      if (student && student.userId) {
-        user = await User.findById(student.userId);
-      }
-      if (!user) {
-        user = await User.findOne({ email });
-      }
-      if (!user && student && student.email) {
-        user = await User.findOne({ email: student.email.toLowerCase() });
-      }
-
-      if (!user) {
-        user = await User.create({
-          role: 'STUDENT',
-          email,
-          password: hashedPassword,
-          name: def.name
-        });
-        console.log(`[StudentSync] Created user ${def.name} (${email})`);
-      } else {
-        user.email = email;
-        user.password = hashedPassword;
-        user.name = def.name;
-        user.role = 'STUDENT';
-        await user.save();
-      }
-
-      if (!student) {
-        student = await Student.create({
-          userId: user._id,
-          name: def.name,
-          registrationNumber: def.regNo,
-          email
-        });
-        console.log(`[StudentSync] Created Student record for ${def.name} (${def.regNo})`);
-      } else {
-        student.userId = user._id;
-        student.name = def.name;
-        student.email = email;
-        await student.save();
-      }
-    }
-
-    // 2. Iterate ALL existing Student documents in DB and ensure their email is rollno@ch.students.amrita.edu and user password is std123
+    // 1. Iterate ALL existing Student documents in DB and ensure their email is rollno@ch.students.amrita.edu and user password matches commonPassword
     const allStudents = await Student.find({});
     for (const st of allStudents) {
       const email = formatStudentEmail(st.registrationNumber);

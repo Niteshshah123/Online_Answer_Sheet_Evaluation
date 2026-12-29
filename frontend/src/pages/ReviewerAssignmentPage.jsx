@@ -187,7 +187,7 @@ export default function ReviewerAssignmentPage() {
                 <th>Section</th>
                 <th>Faculty Marks</th>
                 <th>Reviewer Marks</th>
-                <th>Final Marks (MAX)</th>
+                <th>Final Marks</th>
                 <th>Status</th>
                 <th style={{ textAlign: 'right' }}>Action</th>
               </tr>

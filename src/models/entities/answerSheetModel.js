@@ -4,6 +4,8 @@ const answerSheetSchema = new mongoose.Schema({
   studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
   examId: { type: mongoose.Schema.Types.ObjectId, ref: 'Exam', required: true },
   pdfUrl: { type: String, required: true },
+  deadline: { type: Date, default: null },
+  deadlineDateKey: { type: String, default: '' },
   originalTotalMarks: { type: Number, default: null },
   reviewerTotalMarks: { type: Number, default: null },
   finalTotalMarks: { type: Number, default: null },

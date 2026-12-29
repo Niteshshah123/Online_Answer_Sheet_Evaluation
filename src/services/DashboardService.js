@@ -31,8 +31,7 @@ class DashboardService {
     let notCheckedPapersCount = 0;
 
     const isEvalDone = (e) =>
-      ['COMPLETED', 'SUBMITTED', 'LOCKED'].includes(e.status) ||
-      (e.marksObtained !== null && e.marksObtained !== undefined && e.marksObtained !== '');
+      ['COMPLETED', 'SUBMITTED', 'LOCKED'].includes(e.status);
 
     for (const sheet of sheets) {
       const evs = sheetEvalMap.get(sheet._id.toString()) || [];
@@ -98,25 +97,19 @@ class DashboardService {
       let evaluatedCount = 0;
       for (const sheet of examSheets) {
         const evs = sheetEvalMap.get(sheet._id.toString()) || [];
-        if (evs.length > 0 && evs.every((e) => e.status === 'LOCKED')) {
+        if (evs.length > 0 && evs.every(isEvalDone)) {
           evaluatedCount += 1;
         }
       }
 
       const progressPct = studentCount > 0 ? Math.round((evaluatedCount / studentCount) * 100) : 0;
 
-      // Determine status
-      let status = 'Not Started';
+      // Determine meaningful status aligned with sheet completion & publishing
+      let status = 'Not Checked';
       if (exam.isPublished) {
         status = 'Published';
-      } else if (exam.finalSubmittedToAdmin) {
-        status = 'Ready to Publish';
-      } else if (evaluatedCount === studentCount && studentCount > 0) {
-        status = 'Ready to Publish';
-      } else if (evaluatedCount > 0) {
-        status = 'In Progress';
-      } else if (studentCount > 0) {
-        status = 'Pending';
+      } else if ((evaluatedCount === studentCount && studentCount > 0) || exam.finalSubmittedToAdmin) {
+        status = 'Not Published';
       }
 
       return {

@@ -12,6 +12,8 @@ const QuestionEvaluationRepository = require('../repositories/QuestionEvaluation
 const EqualDistributionStrategy = require('../strategies/distribution/EqualDistributionStrategy');
 const dashboardObserver = require('../observers/DashboardObserver');
 const auditObserver = require('../observers/AuditObserver');
+const calendarService = require('./CalendarService');
+const { parseExcelDeadline } = require('../utils/deadlineDate');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -122,12 +124,6 @@ class ImportService {
         if (!EMAIL_REGEX.test(revEmail)) {
           throw new AppError(`Row ${rowNum} (${rowLabel}): Invalid reviewerEmail "${row.reviewerEmail}".`, 400);
         }
-        if (rawFacEmails.includes(revEmail)) {
-          throw new AppError(
-            `Row ${rowNum} (${rowLabel}): Reviewer (${revEmail}) cannot be the same as the original evaluating faculty.`,
-            400
-          );
-        }
 
         const prevRevName = emailNameMap.get(revEmail);
         if (prevRevName && prevRevName.toLowerCase() !== revName.toLowerCase()) {
@@ -189,42 +185,6 @@ class ImportService {
         }
       }
     }
-
-    // 2. Check against existing DB mappings in the same exam context (e.g., if reviewer was already an evaluator on this section/exam)
-    const checkedGroups = new Set();
-    for (const row of rows) {
-      const revEmail = normalizeEmail(row.reviewerEmail);
-      if (!revEmail) continue;
-
-      const course = String(row.course || '').trim();
-      const subject = String(row.subject || '').trim();
-      const semester = String(row.semester || '').trim();
-      const section = String(row.section || '').trim();
-      const examType = String(row.examType || '').trim();
-      const key = `${course}|${subject}|${semester}|${section}|${examType}|${revEmail}`;
-      if (checkedGroups.has(key)) continue;
-      checkedGroups.add(key);
-
-      const revFaculty = await FacultyRepository.findOne({ email: revEmail });
-      if (!revFaculty) continue;
-
-      const existingMappings = await FacultyMappingRepository.findByExamContext(
-        course,
-        subject,
-        semester,
-        section,
-        examType
-      );
-      const isAlreadyEvaluator = (existingMappings || []).some(
-        (m) => m.facultyId && String(m.facultyId) === String(revFaculty._id)
-      );
-      if (isAlreadyEvaluator) {
-        throw new AppError(
-          `Reviewer (${revEmail}) is already assigned as an evaluating faculty for ${course} / ${subject} (${semester} ${section} ${examType}).`,
-          400
-        );
-      }
-    }
   }
 
   async parseExcel(fileBuffer) {
@@ -260,8 +220,9 @@ class ImportService {
       const sheetPdf = (row.answerSheetPdfLink || '').replace(/^\/+/, '');
       const keyPdf = (row.answerKeyPdfLink || '').replace(/^\/+/, '');
       const paperPdf = (row.questionPaperPdfLink || '').replace(/^\/+/, '');
+      const parsedDeadline = parseExcelDeadline(row.deadline || '');
 
-      await this.ensureAnswerSheet(student._id, exam._id, sheetPdf);
+      await this.ensureAnswerSheet(student._id, exam._id, sheetPdf, parsedDeadline);
       await this.ensureAnswerKey(exam, keyPdf);
       if (paperPdf && !exam.questionPaperUrl) {
         exam.questionPaperUrl = paperPdf;
@@ -269,10 +230,30 @@ class ImportService {
       }
     }
 
-    for (const exam of touchedExams.values()) {
+    const touchedExamList = Array.from(touchedExams.values());
+    const touchedContexts = new Set(
+      touchedExamList.map((e) => `${e.course}|${e.subject}|${String(e.semester)}`)
+    );
+    const allExams = await ExamRepository.findAll();
+    const siblingExams = (allExams || []).filter((e) =>
+      touchedContexts.has(`${e.course}|${e.subject}|${String(e.semester)}`)
+    );
+    const examsToSyncMap = new Map();
+    for (const e of [...touchedExamList, ...siblingExams]) {
+      if (e && e._id) examsToSyncMap.set(String(e._id), e);
+    }
+    const examsToSync = Array.from(examsToSyncMap.values());
+
+    for (const exam of examsToSync) {
       await this.ensureAllocationsForExam(exam);
       await this.ensureEvaluationsForExam(exam);
       await this.ensureReviewAssignmentsForExam(exam);
+    }
+
+    try {
+      await calendarService.syncImportedExamDeadlines(examsToSync);
+    } catch (err) {
+      console.warn('[ImportService] Non-blocking deadline reminder sync error:', err.message);
     }
 
     await dashboardObserver.onImportCompleted();
@@ -381,6 +362,7 @@ class ImportService {
 
     const paperPdf = (row.questionPaperPdfLink || row.questionPaperUrl || '').replace(/^\/+/, '');
     const keyPdf = (row.answerKeyPdfLink || row.answerKeyUrl || '').replace(/^\/+/, '');
+    const parsedDeadline = parseExcelDeadline(row.deadline || '');
 
     if (!exam) {
       let rawMarks = [];
@@ -407,13 +389,35 @@ class ImportService {
         questionWeightage: rawMarks.length ? rawMarks : [10, 10, 10, 10, 10],
         convertedScale: row.convertedScale || defaultConvertedScale,
         questionPaperUrl: paperPdf,
-        answerKeyUrl: keyPdf
+        answerKeyUrl: keyPdf,
+        evaluationDeadline: parsedDeadline.deadline,
+        deadlineDateKey: parsedDeadline.dateKey
       });
     } else {
-      if (row.academicSession && !exam.academicSession) exam.academicSession = String(row.academicSession).trim();
-      if (keyPdf && !exam.answerKeyUrl) exam.answerKeyUrl = keyPdf;
-      if (paperPdf && !exam.questionPaperUrl) exam.questionPaperUrl = paperPdf;
-      await exam.save();
+      let dirty = false;
+      if (row.academicSession && !exam.academicSession) {
+        exam.academicSession = String(row.academicSession).trim();
+        dirty = true;
+      }
+      if (keyPdf && !exam.answerKeyUrl) {
+        exam.answerKeyUrl = keyPdf;
+        dirty = true;
+      }
+      if (paperPdf && !exam.questionPaperUrl) {
+        exam.questionPaperUrl = paperPdf;
+        dirty = true;
+      }
+      if (
+        parsedDeadline.deadline &&
+        (!exam.evaluationDeadline || new Date(exam.evaluationDeadline).getTime() !== parsedDeadline.deadline.getTime())
+      ) {
+        exam.evaluationDeadline = parsedDeadline.deadline;
+        exam.deadlineDateKey = parsedDeadline.dateKey;
+        dirty = true;
+      }
+      if (dirty) {
+        await exam.save();
+      }
     }
 
     return exam;
@@ -481,14 +485,34 @@ class ImportService {
     return firstFaculty;
   }
 
-  async ensureAnswerSheet(studentId, examId, pdfUrl) {
+  async ensureAnswerSheet(studentId, examId, pdfUrl, parsedDeadline = { dateKey: '', deadline: null }) {
     const cleanUrl = (pdfUrl || '').replace(/^\/+/, '');
     const existing = await AnswerSheetRepository.findByStudentAndExam(studentId, examId);
     if (!existing) {
-      await AnswerSheetRepository.create({ studentId, examId, pdfUrl: cleanUrl });
-    } else if (cleanUrl && existing.pdfUrl !== cleanUrl) {
-      existing.pdfUrl = cleanUrl;
-      await existing.save();
+      await AnswerSheetRepository.create({
+        studentId,
+        examId,
+        pdfUrl: cleanUrl,
+        deadline: parsedDeadline?.deadline || null,
+        deadlineDateKey: parsedDeadline?.dateKey || ''
+      });
+    } else {
+      let dirty = false;
+      if (cleanUrl && existing.pdfUrl !== cleanUrl) {
+        existing.pdfUrl = cleanUrl;
+        dirty = true;
+      }
+      if (
+        parsedDeadline?.deadline &&
+        (!existing.deadline || new Date(existing.deadline).getTime() !== parsedDeadline.deadline.getTime())
+      ) {
+        existing.deadline = parsedDeadline.deadline;
+        existing.deadlineDateKey = parsedDeadline.dateKey;
+        dirty = true;
+      }
+      if (dirty) {
+        await existing.save();
+      }
     }
   }
 
@@ -506,22 +530,29 @@ class ImportService {
       return;
     }
 
-    // Filter faculty mappings strictly by the exact exam, section, and examType
-    const mappings = await FacultyMappingRepository.findByExamContext(
+    // Fetch all faculty teaching this course + subject + semester + examType across all sections
+    let mappings = await FacultyMappingRepository.findBySubjectAndSemester(
       exam.course,
       exam.subject,
       exam.semester,
-      exam.section,
       exam.examType
     );
+
+    if (!mappings || mappings.length === 0) {
+      mappings = await FacultyMappingRepository.findByExamContext(
+        exam.course,
+        exam.subject,
+        exam.semester,
+        exam.section,
+        exam.examType
+      );
+    }
 
     const scopedMappings = (mappings || []).filter((mapping) => {
       if (!mapping || !mapping.facultyId) return false;
       if (mapping.course !== undefined && String(mapping.course) !== String(exam.course)) return false;
       if (mapping.subject !== undefined && String(mapping.subject) !== String(exam.subject)) return false;
       if (mapping.semester !== undefined && String(mapping.semester) !== String(exam.semester)) return false;
-      if (mapping.section !== undefined && String(mapping.section) !== String(exam.section)) return false;
-      if (mapping.examType !== undefined && String(mapping.examType) !== String(exam.examType)) return false;
       return true;
     });
 
@@ -529,7 +560,7 @@ class ImportService {
       return;
     }
 
-    // Deduplicate and sort faculty IDs for this specific exam and section
+    // Deduplicate and sort faculty IDs across all sections for deterministic splitting
     const cohortFacultyIds = Array.from(new Set(scopedMappings.map((mapping) => mapping.facultyId.toString())))
       .filter(Boolean)
       .sort();

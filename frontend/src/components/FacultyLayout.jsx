@@ -111,13 +111,23 @@ export default function FacultyLayout() {
   };
 
   useEffect(() => {
-    axios.get('/api/faculty/me', {
-      headers: { Authorization: `Bearer ${localStorage.getItem('facultyToken')}` }
-    }).then(r => {
-      if (r.data.data?.name) setFacultyName(r.data.data.name);
-      if (r.data.data?.email) setFacultyEmail(r.data.data.email);
-    }).catch(() => { });
+    const syncProfile = () => {
+      const token = localStorage.getItem('facultyToken');
+      if (!token) return;
+      axios.get('/api/faculty/me', {
+        headers: { Authorization: `Bearer ${token}` }
+      }).then(r => {
+        if (r.data.data?.name) setFacultyName(r.data.data.name);
+        if (r.data.data?.email) setFacultyEmail(r.data.data.email);
+      }).catch(() => { });
+    };
 
+    syncProfile();
+    window.addEventListener('storage', syncProfile);
+    return () => window.removeEventListener('storage', syncProfile);
+  }, [location.pathname]);
+
+  useEffect(() => {
     fetchUnreadCount();
     const interval = setInterval(fetchUnreadCount, 15000);
     return () => clearInterval(interval);
