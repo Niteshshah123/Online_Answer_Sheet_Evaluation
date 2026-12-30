@@ -5,6 +5,7 @@ const path = require('path');
 const adminRoutes = require('./controllers/adminController');
 const facultyRoutes = require('./controllers/facultyController');
 const studentRoutes = require('./controllers/studentController');
+const authRoutes = require('./controllers/authController');
 const notificationRoutes = require('./controllers/notificationController');
 const calendarRoutes = require('./controllers/calendarController');
 const errorHandler = require('./middleware/errorHandler');
@@ -23,6 +24,7 @@ const upload = multer({ storage });
 // Serve uploaded static files (PDFs placed under /public/uploads)
 app.use('/uploads', express.static(path.join(__dirname, '..', 'public', 'uploads')));
 
+app.use('/api/auth', authRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/calendar', calendarRoutes);
 app.use('/api/seb', sebRoutes);

@@ -74,15 +74,6 @@ export default function LandingPage() {
                 <div className="lp-toggle-thumb" />
               </div>
             </div>
-
-            <div className="lp-header-divider" />
-
-            <button className="lp-help-btn" title="Help & Documentation">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>
-              </svg>
-              <span>Help</span>
-            </button>
           </div>
         </div>
       </header>
@@ -376,13 +367,6 @@ export default function LandingPage() {
           <span className="lp-footer-copy">
             © 2026 Amrita Vishwa Vidyapeetham &nbsp;|&nbsp; Examination Cell
           </span>
-          <div className="lp-footer-links">
-            <span>Privacy Policy</span>
-            <span className="lp-footer-dot">|</span>
-            <span>Terms of Use</span>
-            <span className="lp-footer-dot">|</span>
-            <span>Contact Support</span>
-          </div>
         </div>
       </footer>
 

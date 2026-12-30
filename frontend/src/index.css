@@ -2872,7 +2872,8 @@ input, select, textarea { color: var(--text-primary); }
 .lp-footer-inner {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  text-align: center;
   font-size: 12px;
 }
 .lp-footer-copy {
