@@ -3,33 +3,40 @@ const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
 const User = require('./src/models/entities/userModel');
-const Faculty = require('./src/models/entities/facultyModel');
-const Student = require('./src/models/entities/studentModel');
-const Exam = require('./src/models/entities/examModel');
-const FacultyMapping = require('./src/models/entities/facultyMappingModel');
-const AnswerSheet = require('./src/models/entities/answerSheetModel');
-const QuestionAllocation = require('./src/models/entities/questionAllocationModel');
-const QuestionEvaluation = require('./src/models/entities/questionEvaluationModel');
-const AuditLog = require('./src/models/entities/auditLogModel');
+
+/**
+ * Deletes all documents from every non-system collection in the connected MongoDB database
+ * while preserving collection indexes.
+ * @param {import('mongoose').mongo.Db} db
+ * @returns {Promise<Array<{ collection: string, deletedCount: number }>>}
+ */
+async function clearAllCollections(db) {
+  const collections = await db.listCollections().toArray();
+  const targetNames = collections
+    .map((c) => c.name)
+    .filter((name) => name && !name.startsWith('system.'));
+
+  const results = await Promise.all(
+    targetNames.map(async (name) => {
+      const res = await db.collection(name).deleteMany({});
+      return { collection: name, deletedCount: res?.deletedCount ?? 0 };
+    })
+  );
+
+  return results;
+}
 
 async function seed() {
-  const mongoUri = process.env.MONGO_URI;
+  const mongoUri = process.env.MONGO_URI || 'mongodb://localhost:27017/answer-sheet-valuation';
   console.log('Connecting to MongoDB...');
 
   await mongoose.connect(mongoUri);
-  console.log('Connected to MongoDB. Clearing existing collections...');
+  console.log('Connected to MongoDB. Clearing all collections...');
 
-  await Promise.all([
-    User.deleteMany({}),
-    Faculty.deleteMany({}),
-    Student.deleteMany({}),
-    Exam.deleteMany({}),
-    FacultyMapping.deleteMany({}),
-    AnswerSheet.deleteMany({}),
-    QuestionAllocation.deleteMany({}),
-    QuestionEvaluation.deleteMany({}),
-    AuditLog.deleteMany({})
-  ]);
+  const cleared = await clearAllCollections(mongoose.connection.db);
+  for (const { collection, deletedCount } of cleared) {
+    console.log(` - Cleared ${collection}: ${deletedCount} document(s) removed`);
+  }
 
   const adminEmail = 'admin@gmail.com';
   const adminPass = 'admin123';
@@ -46,8 +53,12 @@ async function seed() {
   await mongoose.disconnect();
 }
 
-seed().catch(async (err) => {
-  console.error('Error seeding database:', err);
-  await mongoose.disconnect();
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  seed().catch(async (err) => {
+    console.error('Error seeding database:', err);
+    await mongoose.disconnect();
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { clearAllCollections, seed };
