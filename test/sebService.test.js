@@ -84,6 +84,14 @@ test('generateSebPlistXml hashes quit/admin passwords and includes lockdown sett
   const tvServiceEntry = relaxed.settings.prohibitedProcesses.find((p) => p.executable === 'TeamViewer_Service.exe');
   assert.ok(tvServiceEntry);
   assert.equal(tvServiceEntry.active, false);
+
+  const lan = generateSebPlistXml({
+    portalBaseUrl: 'http://11.12.78.142:5173',
+    apiBaseUrl: 'http://11.12.78.142:3000'
+  });
+  const blobRule = lan.settings.URLFilterRules.find((r) => r.regex && r.expression.startsWith('^blob:'));
+  assert.ok(blobRule);
+  assert.ok(new RegExp(blobRule.expression).test('blob:http://11.12.78.142:5173/abc-123'));
 });
 
 test('verifyUrlKeyHash validates exact URL + hex key hash and strips fragments', () => {

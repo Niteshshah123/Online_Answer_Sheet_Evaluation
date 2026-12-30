@@ -1,5 +1,8 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
+import { getSebUrls } from '../components/SebGuardModal';
+import SebLaunchModal, { isInSebClient, useSebEnforced } from '../components/SebLaunchModal';
 
 /* ── Amrita Logo ── */
 const AmritaEmblem = () => (
@@ -25,6 +28,19 @@ export default function LandingPage() {
   const theme = useTheme();
   const dark = theme?.dark ?? false;
   const toggleTheme = theme?.toggle ?? (() => {});
+  const enforceSeb = useSebEnforced();
+  const [showSebLaunchModal, setShowSebLaunchModal] = useState(false);
+
+  const { launchUrl } = getSebUrls();
+
+  const handleFacultyPortalAccess = () => {
+    if (isInSebClient() || !enforceSeb || !launchUrl) {
+      navigate('/faculty/login');
+      return;
+    }
+    setShowSebLaunchModal(true);
+    window.location.href = launchUrl;
+  };
 
   return (
     <div className="landing-root">
@@ -145,7 +161,7 @@ export default function LandingPage() {
           <div className="lp-portals-grid">
 
             {/* ── CARD 1: FACULTY EVALUATOR PORTAL ── */}
-            <div className="lp-portal-card" onClick={() => navigate('/faculty/login')}>
+            <div className="lp-portal-card" onClick={handleFacultyPortalAccess}>
               <div className="lp-card-top">
                 <div className="lp-card-icon-box faculty">
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0D9488" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -163,7 +179,7 @@ export default function LandingPage() {
 
               <button
                 className="lp-signin-btn faculty"
-                onClick={(e) => { e.stopPropagation(); navigate('/faculty/login'); }}
+                onClick={(e) => { e.stopPropagation(); handleFacultyPortalAccess(); }}
               >
                 <span>Sign In to Faculty Workspace</span>
                 <span className="lp-btn-arrow">→</span>
@@ -369,6 +385,15 @@ export default function LandingPage() {
           </div>
         </div>
       </footer>
+
+      <SebLaunchModal
+        isOpen={showSebLaunchModal}
+        onClose={() => setShowSebLaunchModal(false)}
+        onFallbackLogin={() => {
+          setShowSebLaunchModal(false);
+          navigate('/faculty/login');
+        }}
+      />
     </div>
   );
 }

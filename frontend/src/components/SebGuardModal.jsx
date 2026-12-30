@@ -81,7 +81,8 @@ export default function SebGuardModal({ onUnlocked, onBack, initialError = '' })
           pageUrl: proof.pageUrl,
           initialPageUrl: proof.initialPageUrl,
           jsConfigKeyHash: proof.jsConfigKeyHash,
-          jsBrowserExamKeyHash: proof.jsBrowserExamKeyHash
+          jsBrowserExamKeyHash: proof.jsBrowserExamKeyHash,
+          hasJsApi: proof.hasJsApi
         },
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -207,7 +208,15 @@ export default function SebGuardModal({ onUnlocked, onBack, initialError = '' })
                 fontSize: '0.82rem',
                 lineHeight: 1.5
               }}>
-                <strong>Ordinary browser access blocked:</strong> Answer sheet evaluation can only be performed inside <strong>Safe Exam Browser (SEB)</strong> using the official exam configuration.
+                {statusInfo.inSebClient ? (
+                  <>
+                    <strong>Outdated or mismatched SEB configuration:</strong> You are already inside Safe Exam Browser, but the running <code>.seb</code> configuration does not match the server&apos;s current Config Key (for example, after a server URL/config update).
+                  </>
+                ) : (
+                  <>
+                    <strong>Ordinary browser access blocked:</strong> Answer sheet evaluation can only be performed inside <strong>Safe Exam Browser (SEB)</strong> using the official exam configuration.
+                  </>
+                )}
               </div>
 
               {error && (
@@ -216,41 +225,62 @@ export default function SebGuardModal({ onUnlocked, onBack, initialError = '' })
                 </div>
               )}
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-                <a
-                  href={launchUrl}
-                  className="btn btn-primary"
-                  style={{ flex: 1, textAlign: 'center', textDecoration: 'none', fontWeight: 700 }}
-                >
-                  Launch Safe Exam Browser
-                </a>
-                <a
-                  href={downloadUrl}
-                  download="Amrita_Evaluation_Portal.seb"
-                  className="btn btn-secondary"
-                  style={{ flex: 1, textAlign: 'center', textDecoration: 'none', fontWeight: 600 }}
-                >
-                  Download .seb Config
-                </a>
-              </div>
+              {statusInfo.inSebClient ? (
+                <div style={{
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border)',
+                  borderRadius: '8px',
+                  padding: '12px 14px',
+                  fontSize: '0.78rem',
+                  color: 'var(--text-secondary)',
+                  lineHeight: 1.55
+                }}>
+                  <strong>How to refresh your SEB session:</strong>
+                  <ol style={{ margin: '6px 0 0 0', paddingLeft: '18px' }}>
+                    <li>Press <strong>Ctrl + Q</strong> and enter the SEB quit password to close this SEB window.</li>
+                    <li>If you previously saved <code>Amrita_Evaluation_Portal.seb</code> in Downloads, delete that old file.</li>
+                    <li>Open the portal in Chrome/Edge and click <strong>Launch Safe Exam Browser</strong> (or download the fresh <code>.seb</code> file) so SEB loads the latest server configuration.</li>
+                  </ol>
+                </div>
+              ) : (
+                <>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                    <a
+                      href={launchUrl}
+                      className="btn btn-primary"
+                      style={{ flex: 1, textAlign: 'center', textDecoration: 'none', fontWeight: 700 }}
+                    >
+                      Launch Safe Exam Browser
+                    </a>
+                    <a
+                      href={downloadUrl}
+                      download="Amrita_Evaluation_Portal.seb"
+                      className="btn btn-secondary"
+                      style={{ flex: 1, textAlign: 'center', textDecoration: 'none', fontWeight: 600 }}
+                    >
+                      Download .seb Config
+                    </a>
+                  </div>
 
-              <div style={{
-                background: 'var(--bg-subtle)',
-                border: '1px solid var(--border)',
-                borderRadius: '8px',
-                padding: '12px 14px',
-                fontSize: '0.78rem',
-                color: 'var(--text-secondary)',
-                lineHeight: 1.55
-              }}>
-                <strong>First time or SEB not installed?</strong>
-                <ol style={{ margin: '6px 0 0 0', paddingLeft: '18px' }}>
-                  <li>Download and install <strong>Safe Exam Browser for Windows (3.x)</strong> from <code>safeexambrowser.org/download_en.html</code>.</li>
-                  <li>Click <strong>Download .seb Config</strong> (you only need this file once for all papers).</li>
-                  <li>Double-click the downloaded <code>Amrita_Evaluation_Portal.seb</code> file to open the locked evaluation browser.</li>
-                  <li>Sign in and enter your secondary evaluation password to start checking papers.</li>
-                </ol>
-              </div>
+                  <div style={{
+                    background: 'var(--bg-subtle)',
+                    border: '1px solid var(--border)',
+                    borderRadius: '8px',
+                    padding: '12px 14px',
+                    fontSize: '0.78rem',
+                    color: 'var(--text-secondary)',
+                    lineHeight: 1.55
+                  }}>
+                    <strong>First time or SEB not installed?</strong>
+                    <ol style={{ margin: '6px 0 0 0', paddingLeft: '18px' }}>
+                      <li>Download and install <strong>Safe Exam Browser for Windows (3.x)</strong> from <code>safeexambrowser.org/download_en.html</code>.</li>
+                      <li>Click <strong>Download .seb Config</strong> (download a fresh copy whenever server URL/settings change).</li>
+                      <li>Double-click the downloaded <code>Amrita_Evaluation_Portal.seb</code> file to open the locked evaluation browser.</li>
+                      <li>Sign in and enter your secondary evaluation password to start checking papers.</li>
+                    </ol>
+                  </div>
+                </>
+              )}
 
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={checkEnvironment}>

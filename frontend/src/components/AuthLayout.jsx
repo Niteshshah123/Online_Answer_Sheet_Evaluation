@@ -1,10 +1,25 @@
-import { Link } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
+import { getSebUrls } from './SebGuardModal';
+import SebLaunchModal, { isInSebClient, useSebEnforced } from './SebLaunchModal';
 
 export default function AuthLayout({ roleTag, hint, links, children }) {
+  const navigate = useNavigate();
   const theme = useTheme();
   const dark = theme?.dark ?? false;
   const toggleTheme = theme?.toggle ?? (() => {});
+  const enforceSeb = useSebEnforced();
+  const [showSebLaunchModal, setShowSebLaunchModal] = useState(false);
+  const { launchUrl } = getSebUrls();
+
+  const handleLinkClick = (e, href) => {
+    if (href === '/faculty/login' && enforceSeb && !isInSebClient() && launchUrl) {
+      e.preventDefault();
+      setShowSebLaunchModal(true);
+      window.location.href = launchUrl;
+    }
+  };
 
   return (
     <div className="auth-root">
@@ -102,13 +117,21 @@ export default function AuthLayout({ roleTag, hint, links, children }) {
             {links?.map((l, i) => (
               <span key={l.href}>
                 {i > 0 && <span className="auth-footer-sep">·</span>}
-                <a href={l.href}>{l.label}</a>
+                <a href={l.href} onClick={(e) => handleLinkClick(e, l.href)}>{l.label}</a>
               </span>
             ))}
           </div>
         </div>
       </div>
 
+      <SebLaunchModal
+        isOpen={showSebLaunchModal}
+        onClose={() => setShowSebLaunchModal(false)}
+        onFallbackLogin={() => {
+          setShowSebLaunchModal(false);
+          navigate('/faculty/login');
+        }}
+      />
     </div>
   );
 }

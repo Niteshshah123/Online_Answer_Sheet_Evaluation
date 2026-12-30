@@ -19,10 +19,20 @@ router.get('/config.seb', (req, res, next) => {
   }
 });
 
+// Public non-sensitive flag so login/landing pages know whether SEB enforcement is enabled
+router.get('/public-status', (req, res) => {
+  res.json({
+    success: true,
+    data: {
+      enforceSeb: sebService.isEnforcementEnabled()
+    }
+  });
+});
+
 // Check current client SEB header/JS state and enforcement settings (no secrets exposed)
 router.post('/status', facultyAuthMiddleware, (req, res, next) => {
   try {
-    const { pageUrl, initialPageUrl, jsConfigKeyHash, jsBrowserExamKeyHash } = req.body || {};
+    const { pageUrl, initialPageUrl, jsConfigKeyHash, jsBrowserExamKeyHash, hasJsApi } = req.body || {};
     const check = sebService.verifySebRequest({
       req,
       pageUrl,
@@ -30,11 +40,30 @@ router.post('/status', facultyAuthMiddleware, (req, res, next) => {
       jsConfigKeyHash,
       jsBrowserExamKeyHash
     });
+    const inSebClient = Boolean(
+      hasJsApi ||
+      /SEB/i.test(req.headers['user-agent'] || '') ||
+      req.headers['x-safeexambrowser-configkeyhash'] ||
+      req.headers['x-safeexambrowser-requesthash']
+    );
+    if (inSebClient && !check.verified) {
+      console.warn(
+        '[SEB Status] Inside SEB client but verification failed:',
+        JSON.stringify({
+          pageUrl,
+          initialPageUrl,
+          hasJsApi: Boolean(hasJsApi),
+          hasJsCk: Boolean(jsConfigKeyHash),
+          hasHeaderCk: Boolean(req.headers['x-safeexambrowser-configkeyhash'])
+        })
+      );
+    }
     res.json({
       success: true,
       data: {
         enforceSeb: sebService.isEnforcementEnabled(),
         sebClientVerified: check.verified,
+        inSebClient,
         verificationMethod: check.method,
         heartbeatIntervalSec: sebService.getHeartbeatIntervalSec(),
         disconnectThresholdSec: sebService.getDisconnectThresholdSec(),

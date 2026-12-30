@@ -71,10 +71,22 @@ function buildUrlFilterRules(portalBaseUrl, apiBaseUrl) {
   rules.push({ action: 1, active: true, expression: '^chrome://.*$', regex: true });
   rules.push({ action: 1, active: true, expression: '^chrome-untrusted://.*$', regex: true });
   rules.push({ action: 1, active: true, expression: '^about:blank$', regex: true });
+  const escapeRegexNonDot = (s) => s.replace(/[*+?^${}()|[\]\\]/g, '\\$&').replace(/\./g, '[.]');
+  const blobHosts = new Set(['localhost', '127[.]0[.]0[.]1']);
+  for (const base of [cleanPortal, cleanApi]) {
+    try {
+      const { hostname } = new URL(base);
+      if (hostname && hostname !== 'localhost' && hostname !== '127.0.0.1') {
+        blobHosts.add(escapeRegexNonDot(hostname));
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }
   rules.push({
     action: 1,
     active: true,
-    expression: '^blob:https?://(localhost|127[.]0[.]0[.]1)(:[0-9]+)?/.*$',
+    expression: `^blob:https?://(${Array.from(blobHosts).join('|')})(:[0-9]+)?/.*$`,
     regex: true
   });
 

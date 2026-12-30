@@ -411,8 +411,7 @@ export default function FacultyEvaluationPage({ mode = 'evaluate' }) {
   const resolvePdfUrl = (url) => {
     if (!url) return null;
     if (/^(https?:)?\/\//.test(url)) return url;
-    const cleanPath = url.startsWith('/') ? url : `/${url}`;
-    return window.location.port === '5173' ? `http://localhost:3000${cleanPath}` : cleanPath;
+    return url.startsWith('/') ? url : `/${url}`;
   };
 
   const questionPaperPreviewUrl = useMemo(() => resolvePdfUrl(questionPaperUrl), [questionPaperUrl]);
